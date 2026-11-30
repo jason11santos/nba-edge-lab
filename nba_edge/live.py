@@ -180,7 +180,10 @@ def retrain(st: Store, prm: M.Params | None = None):
     from . import totals as TT
     y_tot = (X["home_pts"] + X["away_pts"]).to_numpy(float)
     keep = (X["date"] >= "2008-08-01").to_numpy()
-    tm = TT.TotalsModel().fit(TT.design(X)[keep], y_tot[keep], X.loc[keep, "date"], pd.Timestamp(date.today()))
+    Dt = TT.design(X)[keep]
+    tm = TT.TotalsModel().fit(Dt, y_tot[keep], X.loc[keep, "date"], pd.Timestamp(date.today()))
+    tm.calibrate(Dt, y_tot[keep], X.loc[keep, "total"].to_numpy(float), X.loc[keep, "date"])
+    log("totals model: market recalibration", round(tm.bias, 2), "pts")
     rest = {}
     try:  # star-rest predictor: chance each rotation player sits, before the injury report (shown on game cards)
         from . import availability as A
@@ -285,6 +288,19 @@ def latest_books(st: Store, game_id):
     last_api = st.meta("oddsapi_last")
     fresh_api = bool(last_api) and (datetime.now(timezone.utc) - datetime.fromisoformat(last_api)).total_seconds() < 3 * 3600
     o = o[((o["source"] == "espn") | fresh_api) & o["source"].isin(REGULATED_BOOKS)]
+    # ESPN is polled every 5 minutes, the Odds API every 2 hours. A book priced before ESPN's latest move is only
+    # trusted if it still agrees with ESPN; otherwise it is a pre-news price (Nov 30: MIL +530 an hour after the
+    # market had moved to +279), and treating it as the consensus would make the fresh ESPN line the "outlier".
+    esp = o[o["source"] == "espn"]
+    if len(esp) and esp[["ml_home", "ml_away"]].notna().all(axis=None):
+        e = esp.iloc[0]
+        pe = _strip(float(e["ml_home"]), float(e["ml_away"]))
+        older = (o["source"] != "espn") & (o["ts"] < e["ts"]) & o["ml_home"].notna() & o["ml_away"].notna()
+        if older.any():
+            pb = _strip(o.loc[older, "ml_home"].astype(float), o.loc[older, "ml_away"].astype(float))
+            stale = pd.Series(False, index=o.index)
+            stale[older] = np.abs(np.asarray(pb, float) - pe) > MAX_BOOK_GAP
+            o = o[~stale]
     if len(o) >= 3:
         ok = o["ml_home"].notna() & o["ml_away"].notna()
         p = pd.Series(np.nan, index=o.index)
@@ -752,6 +768,8 @@ def write_live_json(st, games, status, day):
            "paper": paper_summary(st), "rules": {k: {"label": v["label"], "edge": v["edge"]} for k, v in RULES.items()},
            "max_line_move": MAX_LINE_MOVE,
            "rule": {k: DESIGN[k] for k in ("main_edge", "kelly_mult", "max_stake")}}
+    from . import labfeed
+    out["lab"] = labfeed.lab(st, games, {k: v["label"] for k, v in RULES.items()})
     os.makedirs(WEB, exist_ok=True)
     tmp = os.path.join(WEB, "live.json.tmp")
     with open(tmp, "w") as f:
@@ -766,7 +784,7 @@ def maybe_retrain(st: Store, hour=4):
     now_pt = datetime.now(ZoneInfo("America/Los_Angeles"))
     last = st.meta("last_retrain_day") or ""
     mdl = _load_model()
-    outdated = mdl is None or "totals" not in mdl or "rest" not in mdl   # saved by older code: missing newer parts
+    outdated = mdl is None or "totals" not in mdl or "rest" not in mdl or not hasattr(mdl["totals"], "bias")   # saved by older code: missing newer parts
     if st.meta("retrain_needed") == "1":            # new player data arrived (the 2024-26 box-score fill)
         st.meta("retrain_needed", "0")
         outdated = True
@@ -779,6 +797,7 @@ def maybe_retrain(st: Store, hour=4):
 def cloud_pass():
     """One scheduled run on a cloud server (GitHub Actions): bootstrap if needed, retrain daily,
     rerun the opening-line study weekly, then a normal live pass."""
+    started = datetime.now(timezone.utc)
     st = _store()
     if not st.meta("backfilled"):
         log("first run: backfilling results and closing lines since", HISTORY_END)
@@ -787,6 +806,10 @@ def cloud_pass():
         st.meta("backfilled", now())
     else:
         backfill(st, start=(date.today() - timedelta(days=3)).isoformat())
+    if not st.meta("cleanup_prenews_v1"):  # MIL +530 at FanDuel, priced before the news that moved the market to +279
+        n = st.con.execute("delete from paper_bets where game_id='20261130MILSAS' and book='FanDuel' and price >= 500").rowcount
+        st.meta("cleanup_prenews_v1", f"removed {n}")
+        log("removed", n, "bet placed at a pre-news price")
     if not st.meta("cleanup_offshore_v1"):  # bets placed at offshore/stale prices before the regulated-books filter
         books = ",".join(f"'{b}'" for b in REGULATED_BOOKS)
         n = st.con.execute(f"delete from paper_bets where won is null and book not in ({books})").rowcount
@@ -820,7 +843,7 @@ def cloud_pass():
     maybe_retrain(st)
     wk = datetime.now().strftime("%G-W%V")
     sp = study_params()
-    stale = early_coefs() is None or any(k not in sp for k in ("move_model", "totals", "rest", "refs", "props", "halves"))
+    stale = early_coefs() is None or any(k not in sp for k in ("move_model", "totals", "rest", "refs", "props", "halves", "generated"))
     if stale or (st.meta("study_week") != wk and datetime.now().weekday() == 0):
         from . import openline
         try:
@@ -829,9 +852,19 @@ def cloud_pass():
             st.meta("study_week", wk)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
-    run_once(st)
+    ok = True
+    try:
+        run_once(st)
+    except Exception:  # noqa: BLE001
+        ok = False
+        traceback.print_exc()
+    from . import labfeed
+    n_games = int(st.q("select count(*) n from games where date = ?", (date.today().isoformat(),))["n"].iloc[0])
+    labfeed.record_run(st, started, ok, n_games)
     b = st.q("select * from paper_bets")
     b.to_csv(os.path.join(WEB, "paper_bets.csv"), index=False)
+    if not ok:
+        raise SystemExit(1)
 
 
 def loop(minutes=10, retrain_hour=5):

@@ -16,7 +16,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
-FEATS = ["exp_pts", "mkt_pace", "lg_total", "off_sum", "def_sum", "b2b_home", "b2b_away", "rest_home", "rest_away",
+FEATS = ["exp_pts", "mkt_pace", "lg_total", "lg_recent", "lg_mkt", "off_sum", "def_sum", "b2b_home", "b2b_away", "rest_home", "rest_away",
          "altitude", "travel_km_away", "season_frac", "str_sum", "miss_sum"]
 BREAKEVEN_110 = 110 / 210   # win rate needed at -110 on both sides: 52.38%
 
@@ -27,16 +27,22 @@ def team_features(g: pd.DataFrame, halflife=10, carry=0.7):
     pf, pa, mk = defaultdict(lambda: np.nan), defaultdict(lambda: np.nan), defaultdict(lambda: np.nan)
     last_season = {}
     lg_hist = []
-    out = np.full((len(g), 7), np.nan)
+    out = np.full((len(g), 9), np.nan)
     H, A, S = g["home"].to_numpy(), g["away"].to_numpy(), g["season"].to_numpy()
     hp, ap, tot = g["home_pts"].to_numpy(float), g["away_pts"].to_numpy(float), g["total"].to_numpy(float)
     dates = g["date"].to_numpy()
     lg_by_date, day_buf, cur_day = {}, [], None
+    mk_hist, mk_buf, rec_by_date, mk_by_date = [], [], {}, {}
     for i in range(len(g)):
         if dates[i] != cur_day:  # league average total as of the end of the previous day
             lg_hist.extend(day_buf)
-            day_buf, cur_day = [], dates[i]
+            mk_hist.extend(mk_buf)
+            day_buf, mk_buf, cur_day = [], [], dates[i]
             lg_by_date[cur_day] = np.mean(lg_hist[-600:]) if len(lg_hist) >= 100 else np.nan
+            # faster anchors: the last ~2 weeks of actual totals, and the market's own league-wide level
+            # (closing totals of the last ~150 games), which adjusts within days when scoring shifts
+            rec_by_date[cur_day] = np.mean(lg_hist[-150:]) if len(lg_hist) >= 100 else np.nan
+            mk_by_date[cur_day] = np.mean(mk_hist[-150:]) if len(mk_hist) >= 50 else np.nan
         lg = lg_by_date[cur_day]
         h, aw, s = H[i], A[i], S[i]
         for t in (h, aw):
@@ -46,7 +52,9 @@ def team_features(g: pd.DataFrame, halflife=10, carry=0.7):
                 pa[t] = half + carry * (pa[t] - half)
                 mk[t] = lg + carry * (mk[t] - lg)
             last_season[t] = s
-        out[i] = (pf[h], pa[h], pf[aw], pa[aw], mk[h], mk[aw], lg)
+        out[i] = (pf[h], pa[h], pf[aw], pa[aw], mk[h], mk[aw], lg, rec_by_date[cur_day], mk_by_date[cur_day])
+        if not np.isnan(tot[i]):
+            mk_buf.append(tot[i])
         if np.isnan(hp[i]) or np.isnan(ap[i]):
             continue
         for t, f, ag in ((h, hp[i], ap[i]), (aw, ap[i], hp[i])):
@@ -55,7 +63,8 @@ def team_features(g: pd.DataFrame, halflife=10, carry=0.7):
             if not np.isnan(tot[i]):
                 mk[t] = tot[i] if np.isnan(mk[t]) else (1 - a) * mk[t] + a * tot[i]
         day_buf.append(hp[i] + ap[i])
-    f = pd.DataFrame(out, columns=["pf_h", "pa_h", "pf_a", "pa_a", "mk_h", "mk_a", "lg_total"], index=g.index)
+    f = pd.DataFrame(out, columns=["pf_h", "pa_h", "pf_a", "pa_a", "mk_h", "mk_a", "lg_total", "lg_recent", "lg_mkt"],
+                     index=g.index)
     f["exp_pts"] = (f["pf_h"] + f["pa_a"]) / 2 + (f["pf_a"] + f["pa_h"]) / 2
     f["mkt_pace"] = (f["mk_h"] + f["mk_a"]) / 2
     f["off_sum"] = f["pf_h"] + f["pf_a"] - f["lg_total"]
@@ -66,7 +75,7 @@ def team_features(g: pd.DataFrame, halflife=10, carry=0.7):
 def design(X: pd.DataFrame) -> pd.DataFrame:
     T = team_features(X)
     D = pd.DataFrame(index=X.index)
-    for c in ["exp_pts", "mkt_pace", "lg_total", "off_sum", "def_sum"]:
+    for c in ["exp_pts", "mkt_pace", "lg_total", "lg_recent", "lg_mkt", "off_sum", "def_sum"]:
         D[c] = T[c]
     for c in ["b2b_home", "b2b_away", "rest_home", "rest_away", "altitude", "travel_km_away", "season_frac"]:
         D[c] = X[c] if c in X else np.nan
@@ -100,7 +109,20 @@ class TotalsModel:
 
     def predict(self, D: pd.DataFrame) -> np.ndarray:
         Z = np.nan_to_num(((D.fillna(self.mu) - self.mu) / self.sd).to_numpy())
-        return self.beta[0] + Z @ self.beta[1:]
+        return self.beta[0] + Z @ self.beta[1:] - getattr(self, "bias", 0.0)
+
+    def calibrate(self, D: pd.DataFrame, y: np.ndarray, line: np.ndarray, dates: pd.Series, n=100):
+        """Market recalibration. On its own the model leans over (about +1 pt vs the close on average, 57-61% of
+        its bets overs) and lags when league scoring shifts. Refit without the last `n` finished games, predict them,
+        and remove the average gap to their closing totals. Walk-forward this keeps bets about half overs."""
+        ok = np.where(~np.isnan(y) & ~np.isnan(line))[0]
+        if len(ok) < 2000:
+            self.bias = 0.0
+            return self
+        recent, older = ok[-n:], ok[:-n]
+        m = TotalsModel(self.lam, self.hl).fit(D.iloc[older], y[older], dates.iloc[older], dates.iloc[recent[0]])
+        self.bias = float(np.mean(m.predict(D.iloc[recent]) - line[recent]))
+        return self
 
     def weights(self):
         return dict(zip(["intercept"] + list(self.mu.index), np.round(self.beta, 3).tolist()))
@@ -124,6 +146,13 @@ def walk_forward(X: pd.DataFrame, test_from: str, refit_days=30, train_from="200
             last = d
         rows = (X["date"] == d).to_numpy()
         pred[rows] = m.predict(D[rows])
+    # market recalibration (see TotalsModel.calibrate): subtract the average model-minus-close gap of the previous
+    # ~100 finished games (12 game days), using only games before each date
+    line = X["total"].to_numpy(float) if "total" in X else np.full(len(X), np.nan)
+    gap = pd.Series(pred - line).where(~np.isnan(y))
+    daily = gap.groupby(X["date"]).agg(["sum", "count"])
+    roll = (daily["sum"].rolling(12, min_periods=1).sum() / daily["count"].rolling(12, min_periods=1).sum()).shift()
+    pred = pred - X["date"].map(roll).fillna(0).to_numpy()
     return X.assign(total_pred=pred, total_actual=y), m
 
 

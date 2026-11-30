@@ -51,7 +51,7 @@ jobs:
           if git fetch --depth 1 origin data 2>/dev/null; then
             mkdir -p state && git archive FETCH_HEAD | tar -x -C state
             for f in live.sqlite live_model.pkl openline.sqlite; do [ -f state/$f ] && cp state/$f data/; done
-            for f in openline.json; do [ -f state/$f ] && cp state/$f web/; done
+            for f in openline.json explore.json; do [ -f state/$f ] && cp state/$f web/; done
             echo "state restored"; ls -la state
           else
             echo "no data branch yet: first run will bootstrap (about 20-40 minutes)"
@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p out
-          for f in data/live.sqlite data/live_model.pkl data/openline.sqlite web/live.json web/openline.json web/paper_bets.csv; do
+          for f in data/live.sqlite data/live_model.pkl data/openline.sqlite web/live.json web/openline.json web/explore.json web/paper_bets.csv; do
             [ -f "$f" ] && cp "$f" out/
           done
           [ -z "$(ls -A out)" ] && { echo "nothing to save"; exit 0; }

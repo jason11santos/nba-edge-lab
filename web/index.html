@@ -1,632 +1,848 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NBA Edge Lab</title>
+<meta name="description" content="A live research lab testing whether models can beat NBA betting markets: paper bets, experiments, data feeds and model diagnostics, updated every five minutes.">
 <meta name="nba-live-url" content="https://raw.githubusercontent.com/jason11santos/nba-edge-lab/data/live.json">
 <meta name="nba-openline-url" content="https://raw.githubusercontent.com/jason11santos/nba-edge-lab/data/openline.json">
-<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "notifications"]}</script>
+<meta name="nba-explore-url" content="https://raw.githubusercontent.com/jason11santos/nba-edge-lab/data/explore.json">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
 <style>
-/* VOICE: a scorer's-table research page; calm, numeric, honest about uncertainty.
-   IDEA: the arena scoreboard. A box-score "final" opens it; tonight's games sit on scorer's cards.
-   PICTURE: the final board + tonight's game cards with a model-vs-market probability bar.
-   COLOUR and TYPE: blue = our ensemble, orange = the betting market, green = stats-only, gold = October model.
-   LAYOUT: hero, then a sticky section bar over stacked panels: Tonight, What's new, Backtest, Accuracy, Games, Run it live, Method. */
+/* NBA Edge Lab: an instrument bay, not an article.
+   One memorable element: the run heartbeat in the header, a trace of the cloud's last runs.
+   Type: Archivo only. Condensed widths for scoreboard numbers and room names, normal width for reading.
+   Colour: cool graphite-blue surfaces, one deep-cyan signal colour for interaction. Status colours are reserved for
+   experiment verdicts and always come with an icon and a word. Six rules use the validated categorical palette. */
 :root{color-scheme:light dark;
- --bg:light-dark(#eef0f3,#0d0f12);--panel:light-dark(#fcfcfb,#16191d);--ink:light-dark(#0e1116,#f2f4f7);--ink-2:light-dark(#4a515c,#b6bcc5);
- --muted:light-dark(#6b727c,#8f96a0);--line:light-dark(#dcdfe4,#2a2e34);--axis:light-dark(#c3c7ce,#3a3f46);
- --model:light-dark(#2a78d6,#3987e5);--market:light-dark(#eb6834,#d95926);--stats:light-dark(#1baf7a,#199e70);--v1:light-dark(#b07a00,#c98500);--alt:light-dark(#8a6bd1,#9b7fe0);
- --good:light-dark(#006300,#2fbf2f);--bad:light-dark(#c03333,#e66767);--wash:light-dark(rgba(42,120,214,.08),rgba(57,135,229,.13));
- --board:light-dark(#10161f,#050607);--board-ink:#f2f4f7;--board-dim:#8d96a3;--gold:#f6c445;
- --f-display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--f-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--r:6px}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 var(--f-body);overflow-x:clip}
-.wrap{max-width:1140px;margin:0 auto;padding:28px max(4vw,16px) 64px}
-h1,h2,h3{font-family:var(--f-display);font-weight:700;margin:0;line-height:1.05;text-wrap:balance}
-h1{font-size:clamp(2.2rem,5.5vw,3.4rem);text-transform:uppercase}h2{font-size:1.9rem;text-transform:uppercase}
-h3{font-size:1.1rem;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-2)}
-p{margin:0;max-width:70ch}a{color:var(--model)}
-.lede{font-size:1.06rem;color:var(--ink-2)}.small{font-size:13px;color:var(--muted)}
-.num{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
-.key{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
-.k-model{background:var(--model)}.k-market{background:var(--market)}.k-stats{background:var(--stats)}.k-v1{background:var(--v1)}.k-alt{background:var(--alt)}
-.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:30px;align-items:center;margin-bottom:22px}
-@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
-.stack{display:flex;flex-direction:column;gap:14px}
-.board{background:var(--board);color:var(--board-ink);border-radius:10px;padding:18px 20px 16px;box-shadow:0 12px 30px -18px rgba(0,0,0,.6)}
-.board-top{display:flex;justify-content:space-between;font-family:var(--f-mono);font-size:11px;color:var(--board-dim);text-transform:uppercase}
-.final{color:var(--gold)}
-.board table{width:100%;border-collapse:collapse;margin-top:10px;table-layout:auto}
-.board th{font-family:var(--f-mono);font-weight:400;font-size:11px;color:var(--board-dim);text-align:right;padding:4px 6px}
-.board th:first-child,.board td:first-child{text-align:left}
-.board td{font-family:var(--f-display);font-size:clamp(1.1rem,2.3vw,1.55rem);font-weight:600;text-align:right;padding:2px 6px;white-space:nowrap;border-top:1px solid rgba(255,255,255,.08);font-variant-numeric:tabular-nums}
-.board td:first-child{font-size:1.05rem;text-transform:uppercase;white-space:nowrap}.board .w{color:var(--gold)}.board .l{opacity:.72}
-.board-note{font-size:12px;color:var(--board-dim);margin-top:8px}
-@media(max-width:520px){.board{padding:14px 12px}.board td{font-size:1.12rem;padding:2px 3px}.board th{padding:4px 3px;font-size:10px}.board td:first-child{font-size:.85rem}}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-@media(max-width:860px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.tile{background:var(--panel);padding:14px 16px;display:flex;flex-direction:column;gap:4px}
-.tile .label{font-size:13px;color:var(--ink-2)}.tile .value{font-family:var(--f-display);font-size:1.9rem;font-weight:600;line-height:1}.tile .sub{font-size:12px;color:var(--muted)}
-.secbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin:18px 0 6px;display:flex;gap:4px;overflow-x:auto;padding-block:8px}
-.secbar a{flex:none;font-family:var(--f-display);font-weight:600;font-size:1.05rem;text-transform:uppercase;color:var(--ink-2);text-decoration:none;padding:6px 12px;border-radius:999px}
-.secbar a:hover{background:var(--panel);color:var(--ink)}
-:focus-visible{outline:2px solid var(--model);outline-offset:2px}
-section{padding-block:26px 6px;scroll-margin-top:60px}
-.sec-head{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px}
-.grid-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
-.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-@media(max-width:900px){.grid-3{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:860px){.grid-2{grid-template-columns:minmax(0,1fr)}}
-label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-2)}
-select,input[type=text]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:8px 10px;width:100%;min-height:40px}
-.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.row>*{flex:1 1 150px}
-.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:14px;padding:2px;background:var(--bg)}
-.seg button{font:inherit;font-size:13px;border:0;background:transparent;color:var(--ink-2);padding:7px 12px;border-radius:999px;cursor:pointer;min-height:36px}
-.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 0 0 1px var(--line);font-weight:600}
-input[type=range]{width:100%;accent-color:var(--model)}
-.btn{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:9px 14px;cursor:pointer;min-height:40px}
-.btn.primary{background:var(--model);border-color:var(--model);color:#fff}.btn:disabled{opacity:.5;cursor:default}
-/* tonight */
-.livebar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:13px;color:var(--ink-2);margin-bottom:14px}
-.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px;background:var(--muted)}.dot.on{background:var(--good)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px}
-.card-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.matchup{font-family:var(--f-display);font-weight:700;font-size:1.6rem;text-transform:uppercase}
-.pbar{position:relative;height:12px;border-radius:6px;background:var(--line);overflow:hidden}
-.pbar .fill{position:absolute;inset:0 auto 0 0;background:var(--model)}
-.pbar .mk{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--market);box-shadow:0 0 0 2px var(--panel)}
-.prob{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-2)}
-.prob b{font-family:var(--f-display);font-size:1.6rem;color:var(--ink)}
-.kv{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:13.5px}.kv div:nth-child(even){text-align:right;font-family:var(--f-mono)}
-.inj{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
-.inj li{display:grid;grid-template-columns:1fr auto;gap:8px}.inj .st{font-family:var(--f-mono);font-size:12px;color:var(--ink-2)}
-.pick{font-size:13.5px;border-radius:5px;padding:9px 11px;background:var(--wash)}
+ --bg:light-dark(#e7ebef,#10161d);--panel:light-dark(#f7f9fa,#1a222c);--raised:light-dark(#ffffff,#212b36);
+ --ink:light-dark(#15212c,#e6ecf1);--ink-2:light-dark(#4b5967,#aab6c2);--muted:light-dark(#66737f,#8693a0);
+ --line:light-dark(#d2d9e0,#2b3743);--axis:light-dark(#b4bec8,#3a4754);
+ --signal:light-dark(#0b6e8e,#52b6d6);--signal-wash:light-dark(rgba(11,110,142,.09),rgba(82,182,214,.12));
+ --good:light-dark(#1d7a49,#3dbe7a);--warn:light-dark(#8f5b00,#e0a33a);--bad:light-dark(#b93838,#e36b6b);
+ --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);
+ --s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23);
+ --s7:light-dark(#6a4ce2,#9887ef);--s8:light-dark(#ec4647,#eb6263);
+ --f:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;--r:8px}
+:root[data-theme="light"]{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f);font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums}
+a{color:var(--signal)}
+:focus-visible{outline:2px solid var(--signal);outline-offset:2px;border-radius:4px}
+h1,h2,h3{margin:0;font-weight:700;line-height:1.1;font-stretch:78%}
+h2{font-size:1.75rem}h3{font-size:1.15rem}
+p{margin:0}
+.small{font-size:13px;color:var(--ink-2)}
+.muted{color:var(--muted)}
 .pos{color:var(--good)}.neg{color:var(--bad)}
-.strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:16px 0}
-@media(max-width:760px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.strip div{border-left:2px solid var(--line);padding-left:10px}.strip .label{font-size:12px;color:var(--muted)}
-.strip .value{font-family:var(--f-display);font-size:1.6rem;font-weight:600;line-height:1.1}.strip .sub{font-size:11px;color:var(--muted);font-family:var(--f-mono)}
-.chart{position:relative;height:290px}.chart.tall{height:330px}
-.chart-title{font-weight:600;font-size:14px}.chart-sub{font-size:12.5px;color:var(--muted);margin-bottom:8px}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--ink-2);margin-top:6px}
-.tbl-wrap{overflow-x:auto}
-table.t{border-collapse:collapse;width:100%;font-size:13.5px}
-table.t th{text-align:left;font-weight:500;font-size:12px;color:var(--muted);padding:8px;border-bottom:1px solid var(--axis);white-space:nowrap}
-table.t td{padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-table.t .n{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
-.bars{display:grid;gap:6px}.bars .br{display:grid;grid-template-columns:170px 1fr 54px;gap:10px;align-items:center;font-size:13px}
-.track{display:block;height:10px;background:var(--line);border-radius:5px;overflow:hidden}.track i{display:block;height:100%;background:var(--model);border-radius:0 4px 4px 0}
-.ladder{display:grid;gap:8px}.ladder .rung{display:grid;grid-template-columns:210px 1fr 70px;gap:10px;align-items:center;font-size:13.5px}
-@media(max-width:600px){.bars .br{grid-template-columns:110px 1fr 46px}.ladder .rung{grid-template-columns:1fr 70px}.ladder .rung .track{grid-column:1/-1}}
-.games-scroll{max-height:440px;overflow:auto}
-.steps{counter-reset:s;display:grid;gap:12px;padding:0;margin:0;list-style:none}
-.steps li{counter-increment:s;display:grid;grid-template-columns:30px 1fr;gap:10px}
-.steps li::before{content:counter(s);font-family:var(--f-display);font-weight:700;font-size:1.4rem;color:var(--model);line-height:1.1}
-.caveats{margin:0;padding-left:18px;display:grid;gap:8px;color:var(--ink-2)}
-pre{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:12px;overflow-x:auto;font:13px/1.5 var(--f-mono);margin:8px 0 0}
-.log{max-height:220px;overflow:auto;white-space:pre-wrap}
-footer{margin-top:40px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body>
-<div class="wrap">
-<header class="hero">
- <div class="stack">
-  <div class="small num">NBA Edge Lab · v2 · live data + adaptive machine learning</div>
-  <h1>Can a model beat the NBA betting market?</h1>
-  <p class="lede" id="verdict">Loading results…</p>
- </div>
- <div class="board" aria-label="Out-of-sample forecast scores">
-  <div class="board-top"><span>Out-of-sample · <span id="b-n">—</span> games</span><span class="final">Final</span></div>
-  <table><thead><tr><th></th><th>Ensemble</th><th>Market</th><th>October</th></tr></thead><tbody id="b-rows"></tbody></table>
-  <div class="board-note">Brier and log loss: lower is better; gold marks the best (both, when tied at this precision). Market = sportsbook moneyline with the vig removed. October = the previous version of this model.</div>
- </div>
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+button{font:inherit;color:inherit}
+
+/* ---------- header: the instrument bay */
+.bay{display:grid;grid-template-columns:auto 1fr auto;gap:12px 28px;align-items:center;padding:14px 24px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand h1{font-size:1.6rem;font-stretch:70%;font-weight:800;letter-spacing:.01em}
+.brand .small{font-stretch:90%}
+.trace{display:flex;flex-direction:column;gap:4px;min-width:0}
+.trace-bars{display:flex;align-items:flex-end;gap:2px;height:30px;overflow:hidden}
+.trace-bars i{flex:1 1 0;min-width:2px;max-width:7px;background:var(--signal);opacity:.55;border-radius:1px 1px 0 0}
+.trace-bars i.fail{background:var(--bad);opacity:1}
+.trace-bars i:last-child{opacity:1}
+.trace-cap{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2)}
+.pulse{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
+.pulse.on{background:var(--good);box-shadow:0 0 0 0 var(--good);animation:pulse 2s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.pulse.on{animation:none}}
+.bay-stats{display:flex;gap:22px}
+.stat b{display:block;font-size:1.35rem;font-stretch:72%;font-weight:700;line-height:1}
+.stat span{font-size:12px;color:var(--ink-2)}
+.theme{background:none;border:1px solid var(--line);border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12.5px;color:var(--ink-2)}
+
+/* ---------- shell: rail + rooms */
+.shell{display:grid;grid-template-columns:184px 1fr;min-height:calc(100vh - 70px)}
+.rail{position:sticky;top:70px;align-self:start;padding:18px 12px;display:flex;flex-direction:column;gap:2px}
+.rail a{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:6px;text-decoration:none;color:var(--ink-2);font-weight:600;font-stretch:85%;font-size:15.5px}
+.rail a:hover{background:var(--signal-wash);color:var(--ink)}
+.rail a[aria-current="page"]{background:var(--panel);color:var(--ink);box-shadow:inset 3px 0 0 var(--signal)}
+.rail .badge{font-size:12px;font-weight:600;color:var(--signal)}
+.rail-foot{margin-top:18px;padding:0 12px;font-size:12px;color:var(--muted)}
+main{padding:22px 28px 60px;min-width:0}
+.room{display:none}.room.on{display:block}
+.room-head{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.room-head p{max-width:68ch;color:var(--ink-2);margin-top:4px}
+
+/* ---------- building blocks */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;min-width:0}
+.panel + .panel{margin-top:14px}
+.two > .panel,.cols > .panel{margin-top:0}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.panel-head p{font-size:13px;color:var(--ink-2);max-width:72ch}
+.cols{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(300px,1fr);gap:14px;align-items:start}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:14px;overflow:hidden}
+.gauge{padding:12px 16px;border-right:1px solid var(--line)}
+.gauge:last-child{border-right:0}
+.gauge .v{font-size:1.9rem;font-weight:700;font-stretch:70%;line-height:1.05}
+.gauge .l{font-size:13px;color:var(--ink-2)}
+.gauge .s{font-size:12px;color:var(--muted)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--raised);border-radius:999px;padding:3px 11px;font-size:13px;cursor:pointer;color:var(--ink-2)}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.key{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin-top:8px}
+.chart{position:relative;height:260px}
+.chart.short{height:200px}
+.tbl{overflow-x:auto}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px}
+table.t th{font-weight:600;font-size:12.5px;color:var(--ink-2);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.t td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t .n{text-align:right;white-space:nowrap}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--ink-2)}
+select,input[type=text]{font:inherit;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--signal)}
+.controls{display:flex;gap:18px;flex-wrap:wrap;align-items:end;margin-bottom:12px}
+.controls .f{min-width:180px;flex:1}
+.readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:6px 0 12px}
+.readout div{border-left:2px solid var(--line);padding-left:10px}
+.readout b{display:block;font-size:1.45rem;font-stretch:72%;line-height:1.1}
+.readout span{font-size:12px;color:var(--ink-2)}
+.empty{padding:18px;color:var(--ink-2);font-size:14px}
+
+/* ---------- desk: the slate */
+.slate-day{font-size:13px;color:var(--ink-2);font-weight:600;margin:14px 0 6px}
+.slate-day:first-child{margin-top:0}
+details.game{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);margin-bottom:8px}
+details.game[open]{background:var(--raised)}
+details.game > summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:62px minmax(110px,1.1fr) minmax(130px,1.5fr) 90px minmax(120px,1.2fr);gap:12px;align-items:center;padding:10px 14px}
+details.game > summary::-webkit-details-marker{display:none}
+.g-time{font-size:13px;color:var(--ink-2);line-height:1.2}
+.g-time b{display:block;color:var(--ink);font-size:14px}
+.g-teams{font-size:1.25rem;font-weight:700;font-stretch:72%;line-height:1.1}
+.g-teams .sc{font-weight:600;color:var(--ink-2);font-size:1rem;margin-left:6px}
+.pb{position:relative;height:8px;border-radius:4px;background:var(--line)}
+.pb i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--signal)}
+.pb .mk{position:absolute;top:-4px;width:2px;height:16px;background:var(--ink)}
+.pb-cap{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-2);margin-top:4px}
+.spark{width:90px;height:30px;display:block}
+.spark path{fill:none;stroke:var(--ink-2);stroke-width:1.5}
+.spark circle{fill:var(--signal)}
+.tags{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.tag{font-size:11.5px;padding:2px 7px;border-radius:4px;border:1px solid var(--line);color:var(--ink-2);white-space:nowrap}
+.tag.bet{border-color:transparent;background:var(--signal);color:var(--panel);font-weight:600}
+.g-body{padding:4px 14px 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;border-top:1px solid var(--line)}
+.g-body h4{margin:10px 0 6px;font-size:13px;color:var(--ink-2);font-weight:600}
+.kv{display:grid;grid-template-columns:1fr auto;gap:3px 12px;font-size:13.5px}
+.kv > :nth-child(even){text-align:right}
+ul.plain{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13.5px}
+ul.plain li{display:flex;justify-content:space-between;gap:10px}
+ul.plain li.why{display:block}
+.why{font-size:13px;color:var(--ink-2)}
+.why b{color:var(--ink)}
+
+/* ---------- activity feed */
+.feed{list-style:none;margin:0;padding:0;max-height:640px;overflow:auto}
+.feed li{display:grid;grid-template-columns:64px 62px 1fr;gap:8px;padding:7px 2px;border-bottom:1px solid var(--line);font-size:13.5px;line-height:1.35}
+.feed li:last-child{border-bottom:0}
+.feed time{color:var(--muted);font-size:12.5px}
+.kind{font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.kind::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;background:var(--axis);vertical-align:1px}
+.kind.line::before,.kind.total::before{background:var(--signal)}
+.kind.injury::before{background:var(--warn)}
+.kind.bet::before{background:var(--ink)}
+.kind.settle::before{background:var(--good)}
+.feed .g{color:var(--ink-2);font-size:12.5px}
+
+/* ---------- experiments board */
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-bottom:14px}
+.exp{text-align:left;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);padding:12px 14px;cursor:pointer;display:grid;gap:6px;align-content:start}
+.exp:hover{border-color:var(--axis)}
+.exp[aria-pressed="true"]{border-color:var(--signal);box-shadow:inset 0 0 0 1px var(--signal);background:var(--raised)}
+.exp h3{font-size:1.05rem}
+.exp .q{font-size:13px;color:var(--ink-2);line-height:1.35}
+.exp .m{font-size:1.3rem;font-weight:700;font-stretch:72%;line-height:1}
+.exp .m span{font-size:12px;font-weight:400;color:var(--ink-2);font-stretch:100%;margin-left:4px}
+.status{font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px}
+.status::before{font-size:11px}
+.status.live{color:var(--good)}.status.live::before{content:"●"}
+.status.promising{color:var(--warn)}.status.promising::before{content:"◆"}
+.status.noedge{color:var(--muted)}.status.noedge::before{content:"✕"}
+.status.control{color:var(--ink-2)}.status.control::before{content:"○"}
+.verdict{margin-top:12px;padding:10px 12px;border-left:3px solid var(--line);background:var(--bg);border-radius:0 6px 6px 0;font-size:13.5px}
+
+/* ---------- data room */
+.runs{display:flex;align-items:flex-end;gap:2px;height:80px}
+.runs i{flex:1;min-width:2px;background:var(--signal);opacity:.7;border-radius:1px 1px 0 0}
+.runs i.fail{background:var(--bad);opacity:1}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:13px;overflow:auto;margin:8px 0 0}
+code{font-size:.92em}
+ol.steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:14px}
+
+@media (max-width:1100px){.cols{grid-template-columns:1fr}.g-body{grid-template-columns:1fr 1fr}}
+@media (max-width:820px){
+ .bay{grid-template-columns:1fr auto;padding:10px 14px;position:static}.brand .small{display:none}.brand h1{white-space:nowrap}.trace{grid-column:1/-1;order:3}.bay-stats{display:none}
+ .shell{grid-template-columns:1fr}.rail{position:sticky;top:0;z-index:15;flex-direction:row;overflow-x:auto;background:var(--bg);padding:8px 10px;border-bottom:1px solid var(--line)}
+ .rail a{flex:none}.rail-foot{display:none}main{padding:16px 14px 40px}
+ details.game > summary{grid-template-columns:52px 1fr;grid-template-areas:"t n" "p p" "s g"}
+ .g-time{grid-area:t}.g-teams{grid-area:n}.g-prob{grid-area:p}.g-spark{grid-area:s}.tags{grid-area:g}
+ .g-body{grid-template-columns:1fr}.two{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header class="bay">
+ <div class="brand"><h1>NBA Edge Lab</h1><span class="small">Testing whether models can beat NBA betting markets</span></div>
+ <div class="trace" aria-label="Recent cloud runs"><div class="trace-bars" id="trace"></div><div class="trace-cap" id="trace-cap">Connecting to the lab…</div></div>
+ <div style="display:flex;gap:18px;align-items:center"><div class="bay-stats" id="bay-stats"></div><button class="theme" id="theme" type="button" aria-label="Switch colour theme">Theme</button></div>
 </header>
-<div class="tiles" id="tiles"></div>
-<nav class="secbar" aria-label="Sections"><a href="#tonight">Today</a><a href="#openline">Opening line</a><a href="#new">What's new</a><a href="#backtest">Backtest</a><a href="#accuracy">Accuracy</a><a href="#games">Games</a><a href="#run">Run it live</a><a href="#method">Method</a></nav>
+<div class="shell">
+ <nav class="rail" aria-label="Lab rooms">
+  <a href="#desk" data-room="desk">Desk <span class="badge" id="nb-desk"></span></a>
+  <a href="#portfolio" data-room="portfolio">Portfolio <span class="badge" id="nb-port"></span></a>
+  <a href="#experiments" data-room="experiments">Experiments <span class="badge" id="nb-exp"></span></a>
+  <a href="#models" data-room="models">Models</a>
+  <a href="#data" data-room="data">Data</a>
+  <a href="#about" data-room="about">About</a>
+  <p class="rail-foot">Paper trading for research. Not betting advice.</p>
+ </nav>
+ <main>
 
-<section id="tonight">
- <div class="sec-head"><h2>Today and tomorrow</h2><p class="lede">Every model's forecast, the line's move since it opened, and who is on the injury report. Six paper-betting rules run side by side: two early-line moneyline rules, the line-move model, two totals rules and the old rule as a baseline. Each is judged by closing-line value.</p></div>
- <div class="livebar" id="livebar"></div>
- <div class="grid-3" id="cards"><div class="panel small">Loading tonight's slate…</div></div>
- <div class="grid-2" style="margin-top:16px">
-  <div class="panel"><h3>How much the ensemble trusts each model now</h3><div class="bars" id="wnow" style="margin-top:12px"></div><p class="small" style="margin-top:10px">Weights move after every game night toward whichever forecaster has had the lowest recent log loss.</p></div>
-  <div class="panel" style="grid-column:1/-1;order:-1"><h3>Paper-trading record, by rule</h3><div class="tbl-wrap" style="margin-top:8px"><table class="t" id="paper"></table></div><p class="small" style="margin-top:10px">Closing-line value (CLV): how much better our price was than the closing price, in points of win probability for moneylines and points of total for over/unders. It settles far faster than profit. Moneylines: above about +2.5 on average over 150+ bets is real evidence. Totals: above about +1 point. "Flat return" bets $1 on every pick; stakes are sized on a shrunk, realistic edge and can be zero.</p></div>
- </div>
-</section>
-
-<section id="openline">
- <div class="sec-head"><h2>The opening-line study</h2><p class="lede" id="ol-lede">Lines open many hours before tip-off, before most injury news. Does the model beat the opening price, and does the line then move toward the model?</p></div>
- <div id="ol-body"><div class="panel small">Run <code>py -m nba_edge.openline</code> to produce this section.</div></div>
-</section>
-
-<section id="new">
- <div class="sec-head"><h2>What's new in v2</h2><p class="lede">The October model knew only results, rest and Elo. Version 2 adds who is actually available, travel and time zones, a drifting home-court edge, the point spread and total, and five learners blended by an ensemble that re-weights itself every night.</p></div>
- <div class="grid-2">
-  <div class="panel"><div class="chart-title">How far each model is from the market</div><div class="chart-sub">Extra Brier error compared with the vig-free price. Zero is the market; shorter is better.</div><div class="ladder" id="ladder" style="margin-top:12px"></div><p class="small" id="ladder-note" style="margin-top:12px"></p></div>
-  <div class="panel"><div class="chart-title">What the boosted trees lean on</div><div class="chart-sub">Share of total split gain in the stats-only model, averaged over every refit.</div><div class="bars" id="imp" style="margin-top:12px"></div></div>
-  <div class="panel" style="grid-column:1/-1"><div class="chart-title">The ensemble re-weighting itself, 2013–2026</div><div class="chart-sub">Weight on each forecaster at the end of every week. Almost all of it goes to the market and the two learners anchored on it; which of those three leads swings with recent form. The stats-only learners drop to zero within weeks.</div><div class="chart"><canvas id="c-w"></canvas></div><div class="legend" id="w-legend"></div></div>
- </div>
-</section>
-
-<section id="backtest">
- <div class="sec-head"><h2>Backtest lab</h2><p class="lede">Replay twelve seasons of betting with your own rules. Every probability was made before the game, by models refit every two weeks on earlier games only.</p></div>
- <div class="panel">
-  <div class="row"><div style="flex:1 1 320px"><div class="small" style="margin-bottom:4px">Forecast to bet with</div><div class="seg" role="group" aria-label="Forecast" id="bt-model"></div></div>
-   <label class="f" for="bt-from">From season<select id="bt-from"></select></label><label class="f" for="bt-to">To season<select id="bt-to"></select></label></div>
-  <div class="row" style="margin-top:14px">
-   <label class="f" for="bt-edge">Bet only if expected value is above <span class="num" id="bt-edge-v"></span><input type="range" id="bt-edge" min="0" max="15" step="0.5" value="2"></label>
-   <label class="f" for="bt-kelly">Kelly fraction <span class="num" id="bt-kelly-v"></span><input type="range" id="bt-kelly" min="0.05" max="1" step="0.05" value="0.25"></label>
-   <label class="f" for="bt-cap">Max stake per bet <span class="num" id="bt-cap-v"></span><input type="range" id="bt-cap" min="0.5" max="10" step="0.5" value="2"></label></div>
-  <div class="strip" id="bt-strip"></div>
-  <div class="grid-2">
-   <div><div class="chart-title">Profit betting $1 on every pick</div><div class="chart-sub">Cumulative units. The gray line is what the vig alone costs on the same bets.</div><div class="chart"><canvas id="c-flat"></canvas></div></div>
-   <div><div class="chart-title">Bankroll with Kelly sizing</div><div class="chart-sub">Starting bankroll = 1, log scale.</div><div class="chart"><canvas id="c-kelly"></canvas></div></div>
+ <!-- DESK -->
+ <section class="room" id="room-desk" aria-labelledby="h-desk">
+  <div class="room-head"><div><h2 id="h-desk">Desk</h2><p>Today's slate as the lab sees it: every forecast, how the line has moved, who might sit, and what each betting rule decided. The feed on the right logs everything the pipeline notices.</p></div></div>
+  <div class="gauges" id="desk-gauges"></div>
+  <div class="cols">
+   <div><div id="slate"></div></div>
+   <div class="panel"><div class="panel-head"><h3>Activity</h3><span class="small" id="feed-n"></span></div>
+    <div class="chips" id="feed-filter" role="group" aria-label="Filter activity" style="margin-bottom:8px"></div>
+    <ul class="feed" id="feed" aria-live="polite"></ul></div>
   </div>
- </div>
-</section>
+ </section>
 
-<section id="accuracy">
- <div class="sec-head"><h2>How good are the forecasts?</h2><p class="lede">Picking winners is the wrong test. A forecast helps a bettor only if its probabilities beat the price, so these charts score probabilities.</p></div>
- <div class="grid-2">
-  <div class="panel"><div class="chart-title">Brier score by season</div><div class="chart-sub">Lower is better. 2024-25 onward has no player data in the free archive, which is why the stats-only line jumps there.</div><div class="chart tall"><canvas id="c-brier"></canvas></div><div class="legend" id="brier-legend"></div></div>
-  <div class="panel"><div class="chart-title">Calibration</div><div class="chart-sub">When a forecast says 70%, does the home team win 70% of the time?</div><div class="chart tall"><canvas id="c-cal"></canvas></div><div class="legend" id="cal-legend"></div></div>
-  <div class="panel"><div class="chart-title">Home-court edge keeps shrinking</div><div class="chart-sub">v2 tracks the league's recent home margin, so it no longer over-rates home teams the way the October model did.</div><div class="chart tall"><canvas id="c-home"></canvas></div><div class="legend" id="home-legend"></div></div>
-  <div class="panel"><div class="chart-title">Scoreboard, every out-of-sample game</div><div class="tbl-wrap"><table class="t" id="t-summary"></table></div>
-   <div class="chart-title" style="margin-top:18px">Does the ensemble know anything the price doesn't?</div><div class="chart-sub">Logistic regression of the result on the market's log-odds and the ensemble's disagreement with it.</div>
-   <div class="tbl-wrap"><table class="t" id="t-enc"></table></div><p class="small" id="enc-text" style="margin-top:8px"></p></div>
- </div>
-</section>
+ <!-- PORTFOLIO -->
+ <section class="room" id="room-portfolio" aria-labelledby="h-port">
+  <div class="room-head"><div><h2 id="h-port">Portfolio</h2><p>Six rules paper-bet side by side. The score that matters is closing-line value (CLV): how much better our price was than the final price before tip-off. Wins and losses are mostly noise until a rule has 150+ settled bets.</p></div></div>
+  <div class="panel"><div class="panel-head"><h3>Scoreboard</h3><p>Flat units: 1 unit per bet, so rules compare fairly whatever their stake sizes.</p></div><div class="tbl"><table class="t" id="score"></table></div></div>
+  <div class="two" style="margin-top:14px">
+   <div class="panel"><div class="panel-head"><h3>Cumulative units</h3></div><div class="chart"><canvas id="c-units" aria-label="Cumulative flat units by rule"></canvas></div><div class="legend" id="units-legend"></div></div>
+   <div class="panel"><div class="panel-head"><h3>Closing-line value per bet</h3><div class="chips" id="clv-mkt" role="group" aria-label="Market"></div></div><div class="chart"><canvas id="c-clv" aria-label="Closing-line value of each settled bet"></canvas></div><div class="legend" id="clv-legend"></div></div>
+  </div>
+  <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>Ledger</h3>
+   <div class="controls" style="margin:0"><label class="f" style="min-width:150px">Rule<select id="lg-rule"></select></label><label class="f" style="min-width:130px">Status<select id="lg-status"><option value="all">All bets</option><option value="open">Open</option><option value="settled">Settled</option></select></label></div></div>
+   <div class="tbl"><table class="t" id="ledger"></table></div></div>
+ </section>
 
-<section id="games">
- <div class="sec-head"><h2>Game explorer</h2><p class="lede">Follow one team through a season: its Elo before every game, how many rotation minutes were missing, and how the ensemble's price compared with the market's.</p></div>
- <div class="panel">
-  <div class="row"><label class="f" for="g-season">Season<select id="g-season"></select></label><label class="f" for="g-team">Team<select id="g-team"></select></label></div>
-  <div class="strip" id="g-strip" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
-  <div class="chart-title">Elo rating, game by game</div><div class="chart"><canvas id="c-elo"></canvas></div>
-  <div class="games-scroll tbl-wrap" style="margin-top:16px"><table class="t" id="t-games"></table></div>
- </div>
-</section>
+ <!-- EXPERIMENTS -->
+ <section class="room" id="room-experiments" aria-labelledby="h-exp">
+  <div class="room-head"><div><h2 id="h-exp">Experiments</h2><p>Each idea the lab has tested, with its verdict. Pick one to rerun its test with your own thresholds; every number is recomputed in your browser from the walk-forward results, where the model only ever saw earlier games.</p></div></div>
+  <div class="board" id="board"></div>
+  <div class="panel" id="exp-detail"></div>
+ </section>
 
-<section id="run">
- <div class="sec-head"><h2>Run it live</h2><p class="lede">The live system runs in the cloud on GitHub Actions every 5 minutes: it pulls ESPN lines and injuries, places and settles paper bets, retrains nightly and reruns the opening-line study weekly. This page checks for new data every 30 seconds. It can also run on your own computer, from a terminal or the desktop app.</p></div>
- <div class="grid-2">
-  <div class="panel" id="desk"><h3>Desktop app</h3><p class="small" id="desk-msg" style="margin-top:8px">Checking whether this page is running as an installed app…</p><div id="desk-ui" hidden>
-   <div class="row" style="margin-top:12px"><label class="f" for="d-dir">Project folder<input type="text" id="d-dir" value="~/nba-edge-lab"></label><label class="f" for="d-py">Python command<select id="d-py"><option>py</option><option>python</option><option>python3</option></select></label></div>
-   <div class="row" style="margin-top:12px;gap:8px">
-    <button class="btn" data-step="files">1 · Write project files</button><button class="btn" data-step="pip">2 · Install packages</button>
-    <button class="btn" data-step="setup">3 · Download history</button><button class="btn" data-step="backfill">4 · Backfill 2026 + train</button>
-    <button class="btn primary" data-step="once">Refresh now</button><button class="btn" id="d-auto" aria-pressed="false">Start auto-refresh</button></div>
-   <pre class="log" id="d-log" aria-live="polite">Ready.</pre></div></div>
-  <div class="panel"><h3>From a terminal</h3><p class="small" style="margin-top:8px">Same steps by hand. Needs Python 3.10 or newer.</p>
+ <!-- MODELS -->
+ <section class="room" id="room-models" aria-labelledby="h-models">
+  <div class="room-head"><div><h2 id="h-models">Models</h2><p>Five learners feed an ensemble that reweights itself as games finish. These are their diagnostics on 16,000 games none of them trained on.</p></div></div>
+  <div class="gauges" id="model-gauges"></div>
+  <div class="two">
+   <div class="panel"><div class="panel-head"><h3>Ensemble weights now</h3><p>How much tonight's forecast leans on each learner.</p></div><div id="wnow"></div></div>
+   <div class="panel"><div class="panel-head"><h3>Weights over the backtest</h3></div><div class="chart short"><canvas id="c-w" aria-label="Ensemble weights over time"></canvas></div><div class="legend" id="w-legend"></div></div>
+   <div class="panel"><div class="panel-head"><h3>Forecast error by season</h3><p>Brier score, lower is better.</p></div><div class="chart short"><canvas id="c-brier" aria-label="Brier score by season"></canvas></div><div class="legend" id="brier-legend"></div></div>
+   <div class="panel"><div class="panel-head"><h3>Calibration</h3><p>When a model says 70%, does the home team win 70% of the time?</p></div><div class="chart short"><canvas id="c-cal" aria-label="Calibration curves"></canvas></div><div class="legend" id="cal-legend"></div></div>
+   <div class="panel"><div class="panel-head"><h3>What the stats model listens to</h3><p>Share of the boosted trees' splits.</p></div><div id="imp"></div></div>
+   <div class="panel"><div class="panel-head"><h3>All forecasts</h3></div><div class="tbl"><table class="t" id="t-summary"></table></div></div>
+  </div>
+  <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>Team explorer</h3><p>One team's season: Elo before each game, missing rotation minutes, and the ensemble's price against the market's.</p>
+   <div class="controls" style="margin:0"><label class="f" style="min-width:110px">Season<select id="g-season"></select></label><label class="f" style="min-width:200px">Team<select id="g-team"></select></label></div></div>
+   <div class="readout" id="g-strip"></div><div class="chart short"><canvas id="c-elo" aria-label="Team Elo through the season"></canvas></div>
+   <details style="margin-top:10px"><summary class="small" style="cursor:pointer">Game log</summary><div class="tbl"><table class="t" id="t-games"></table></div></details></div>
+ </section>
+
+ <!-- DATA -->
+ <section class="room" id="room-data" aria-labelledby="h-data">
+  <div class="room-head"><div><h2 id="h-data">Data</h2><p>What the pipeline collects, how fresh it is, and what each source feeds. A cloud runner (GitHub Actions) wakes every 5 minutes, triggered by cron-job.org, and saves its state to the repository's data branch.</p></div></div>
+  <div class="gauges" id="data-gauges"></div>
+  <div class="panel"><div class="panel-head"><h3>Recent runs</h3><p id="runs-cap"></p></div><div class="runs" id="runs" role="img"></div></div>
+  <div class="panel"><div class="panel-head"><h3>Inventory</h3></div><div class="tbl"><table class="t" id="inv"></table></div></div>
+  <div class="panel"><div class="panel-head"><h3>Stored vs used</h3><p>Every feed is kept. Not all of it trains a model yet.</p></div><div class="tbl"><table class="t" id="audit"></table></div></div>
+  <div class="two" style="margin-top:14px">
+   <div class="panel"><h3>Sources</h3><ul class="plain" style="margin-top:8px;display:block" id="sources"></ul></div>
+   <div class="panel"><h3>Run it yourself</h3><p class="small" style="margin-top:6px">Python 3.10 or newer. The cloud does all of this already.</p>
 <pre>pip install -r requirements.txt
-python -m nba_edge setup        # history from GitHub, ~2 min
-python -m nba_edge backtest     # optional: rebuild these charts
-python -m nba_edge live --once  # backfill 2026, train, predict today
-python -m nba_edge live         # keep running every 10 minutes
-python -m nba_edge serve        # this dashboard at localhost:8000</pre>
-  <p class="small" style="margin-top:10px">Optional: set <code>ODDS_API_KEY</code> (free at the-odds-api.com) to pull every US book's price and bet the best one.</p></div>
- </div>
-</section>
+python -m nba_edge setup        # history, ~2 min
+python -m nba_edge live --once  # backfill, train, predict today
+python -m nba_edge.openline     # rerun the studies
+python -m nba_edge serve        # this site at localhost:8000</pre></div>
+  </div>
+ </section>
 
-<section id="method">
- <div class="sec-head"><h2>Method</h2><p class="lede">Rules were fixed on the 2011-12 and 2012-13 seasons before any test season was scored.</p></div>
- <div class="grid-2">
-  <div class="panel"><h3 style="margin-bottom:12px">Pipeline</h3><ol class="steps" id="steps"></ol></div>
-  <div class="panel"><h3 style="margin-bottom:12px">Limits of this study</h3><ul class="caveats">
-   <li>The historical odds are one moneyline per game, close to the closing line. The market already contains the injury news by then, so this backtest is the hardest possible test. The live system stores opening and every later line, so it can test early betting, where an edge is likelier.</li>
-   <li>Player availability before 2024 comes from box scores: a player counts as out if he was inactive or listed with an injury, rest or personal reason. A first version counted anyone who did not log minutes as out; that leaked the game's flow and produced a fake 8% return, so it was removed.</li>
-   <li>The free player archive stops after 2023-24, so 2024-25 and 2025-26 are tested without lineup data. The live system fills this gap from nba_api or ESPN box scores.</li>
-   <li>Tonight's injury chances are rough base rates by status (out 0%, doubtful 15%, questionable 55%, probable 90%).</li>
-   <li>Real betting adds limits, line movement and account restrictions that a backtest ignores. Sports betting is restricted in Washington. This is a research project, not betting advice.</li>
-  </ul></div>
- </div>
-</section>
-<footer id="footer"></footer>
+ <!-- ABOUT -->
+ <section class="room" id="room-about" aria-labelledby="h-about">
+  <div class="room-head"><div><h2 id="h-about">About the lab</h2><p id="about-lede">A one-person quant research project by Jason Santos (University of Washington, Mathematical Economics and Quantitative Finance). The question: can public data and machine learning find prices the NBA betting market gets wrong?</p></div></div>
+  <div class="gauges" id="about-gauges"></div>
+  <div class="two">
+   <div class="panel"><h3 style="margin-bottom:10px">How a forecast is made</h3><ol class="steps" id="steps"></ol></div>
+   <div class="panel"><h3 style="margin-bottom:10px">Limits</h3><ul class="small" style="margin:0;padding-left:18px;display:grid;gap:8px" id="limits"></ul></div>
+  </div>
+ </section>
+ </main>
 </div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
 {
+// ============================================================ utilities
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct = (x, d = 1) => x == null || isNaN(x) ? '—' : (x * 100).toFixed(d) + '%';
 const sgn = (x, d = 1) => x == null || isNaN(x) ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(d) + '%';
+const sgnN = (x, d = 2) => x == null || isNaN(x) ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d);
 const dec = (ml) => (ml < 0 ? 1 + 100 / -ml : 1 + ml / 100);
 const impl = (ml) => (ml < 0 ? -ml / (-ml + 100) : 100 / (ml + 100));
 const fmtML = (m) => m == null ? '—' : (m > 0 ? '+' : '') + Math.round(m);
-const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim() || getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const num = (n) => n == null ? '—' : Number(n).toLocaleString();
 const color = (v) => { const el = document.createElement('i'); el.style.color = `var(${v})`; document.body.appendChild(el); const c = getComputedStyle(el).color; el.remove(); return c; };
-const NAMES = {move:'Line-move model: predicted close', early:'Model + opening price', market:'Market', ensemble:'Adaptive ensemble', mkt_gbm:'Market + boosted trees', mkt_lr:'Market + regression', stats_lr:'Stats only, regression', stats_gbm:'Stats only, trees', v1:'October model'};
-const COL = {move:'--v1', early:'--stats', market:'--market', ensemble:'--model', mkt_gbm:'--alt', mkt_lr:'--ink-2', stats_lr:'--stats', stats_gbm:'--muted', v1:'--v1'};
+const ago = (ts) => { if (!ts) return '—'; const m = Math.round((Date.now() - new Date(ts)) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 48) return `${h} h ago`; return `${Math.round(h / 24)} days ago`; };
+const hm = (ts) => new Date(ts).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+const dayLabel = (d) => new Date(d + 'T12:00:00').toLocaleDateString([], {weekday:'long', month:'short', day:'numeric'});
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+const EPOCH = Date.UTC(2000, 0, 1), month = (day) => new Date(EPOCH + day * 864e5).toISOString().slice(0, 7);
+
+const RULE_ORDER = ['move', 'open3', 'open5', 'tot3', 'tot5', 'ens2'];
+const RULE_COL = {move:'--s1', open3:'--s2', open5:'--s3', tot3:'--s4', tot5:'--s5', ens2:'--s6'};
+const RULE_SHORT = {move:'Line-move', open3:'Early 3%', open5:'Early 5%', tot3:'Totals 3+', tot5:'Totals 5+', ens2:'Ensemble (old)'};
+const MODEL = {market:['Market', '--s2'], ensemble:['Adaptive ensemble', '--s1'], mkt_gbm:['Market + trees', '--s7'], mkt_lr:['Market + regression', '--s3'], stats_lr:['Stats only, regression', '--s6'], stats_gbm:['Stats only, trees', '--s5'], v1:['October model', '--s4'], early:['Model + opening price', '--s3'], move:['Line-move model', '--s7']};
+
 const charts = {};
-const mk = (id, cfg) => { if (charts[id]) charts[id].destroy(); charts[id] = new Chart($(id), cfg); };
-const legendHTML = (items) => items.map(([k, l]) => `<span><span class="key" style="background:var(${COL[k] || k})"></span>${esc(l)}</span>`).join('');
+const mk = (id, cfg) => { if (charts[id]) charts[id].destroy(); const el = $(id); if (!el) return; charts[id] = new Chart(el, cfg); };
 const base = (extra = {}) => ({responsive:true, maintainAspectRatio:false, animation:false, interaction:{mode:'index', intersect:false},
-  plugins:{legend:{display:false}, tooltip:{backgroundColor:color('--panel'), titleColor:color('--ink'), bodyColor:color('--ink-2'), borderColor:color('--line'), borderWidth:1, padding:10, usePointStyle:true}}, ...extra});
+  plugins:{legend:{display:false}, tooltip:{backgroundColor:color('--raised'), titleColor:color('--ink'), bodyColor:color('--ink-2'), borderColor:color('--line'), borderWidth:1, padding:10, usePointStyle:true, boxPadding:4}}, ...extra});
 const axes = (yTitle, extraY = {}, extraX = {}) => ({
   x:{grid:{display:false}, border:{color:color('--axis')}, ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:7}, ...extraX},
   y:{grid:{color:color('--line')}, border:{display:false}, ticks:{color:color('--muted')}, title:yTitle ? {display:true, text:yTitle, color:color('--ink-2')} : undefined, ...extraY}});
 const line = (label, data, c, extra = {}) => ({label, data, borderColor:c, backgroundColor:c, borderWidth:2, pointRadius:0, pointHoverRadius:5, tension:0, ...extra});
+// direct labels at the end of each line (identity is never colour alone)
+const endLabels = {id:'endLabels', afterDatasetsDraw(chart) {
+  const {ctx, chartArea} = chart; ctx.save(); ctx.font = `600 11.5px ${getComputedStyle(document.body).fontFamily}`; ctx.fillStyle = color('--ink-2'); ctx.textBaseline = 'middle';
+  const used = [];
+  chart.data.datasets.forEach((ds, i) => { if (ds.noLabel) return; const meta = chart.getDatasetMeta(i); const pts = meta.data.filter((p) => p && !p.skip); const p = pts[pts.length - 1]; if (!p) return;
+    let y = p.y; while (used.some((u) => Math.abs(u - y) < 12)) y += 12; used.push(y);
+    const x = Math.min(p.x + 6, chart.width - ctx.measureText(ds.label).width - 2); ctx.fillText(ds.label, x, y); });
+  ctx.restore(); }};
+const legendHTML = (items) => items.map(([c, l]) => `<span><span class="key" style="background:${c.startsWith('--') ? `var(${c})` : c}"></span>${esc(l)}</span>`).join('');
 
-let D, L = null;
-// Live data: the cloud runner (GitHub Actions) publishes live.json to the repo's "data" branch every few minutes.
-// A local live loop writes web/live.json. Use whichever is newer, and keep checking every 30 seconds.
+// ============================================================ data
+let D = null, L = null, O = null, X = null;
 const metaURL = (n) => document.querySelector(`meta[name="${n}"]`)?.content || '';
 const getJSON = async (u) => { if (!u) return null; try { const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), {cache:'no-store'}); return r.ok ? await r.json() : null; } catch (e) { return null; } };
-async function loadLive() {
-  const [a, b] = await Promise.all([getJSON(metaURL('nba-live-url')), getJSON('live.json')]);
-  if (a && b) return new Date(a.generated) >= new Date(b.generated) ? a : b;
-  return a || b;
-}
-setInterval(async () => {
-  if (!D) return;
-  const n = await loadLive();
-  if (n && (!L || n.generated !== L.generated)) { L = n; renderLive(L); } else if (L) renderLive(L);
-}, 30000);
-(async () => {
-  try { D = await fetch('data.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }); }
-  catch (e) { $('verdict').textContent = 'Could not load data.json. Run "python -m nba_edge serve" and open http://localhost:8000.'; return; }
-  L = await loadLive();
-  let O = await getJSON(metaURL('nba-openline-url')); if (!O || !O.brier) O = await getJSON('openline.json');
-  Chart.defaults.font.family = css('--f-body'); Chart.defaults.font.size = 12;
-  renderStatic(); renderOpenline(O); renderLive(L); drawAll(); initDesktop();
-  new MutationObserver(drawAll).observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
-  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', drawAll);
-})();
+const newer = (a, b, k = 'generated') => (a && b) ? (new Date(a[k] || 0) >= new Date(b[k] || 0) ? a : b) : (a || b);
+const loadLive = async () => newer(await getJSON(metaURL('nba-live-url')), await getJSON('live.json'));
+const loadExplore = async () => X || (X = newer(await getJSON(metaURL('nba-explore-url')), await getJSON('explore.json')));
 
-const M = () => D.metrics;
-function renderStatic() {
-  const S = M().summary, C = M().comparisons, E = M().encompassing.ensemble, B = M().betting;
-  const encD = E.find((r) => r.name === 'model_minus_market');
-  $('b-n').textContent = S.market.n.toLocaleString();
-  const row = (lab, vals, f, low = true) => { const shown = vals.map(f), b = (low ? [...shown].sort()[0] : [...shown].sort().pop()); return `<tr><td>${lab}</td>${shown.map((v) => `<td class="${v === b ? 'w' : 'l'}">${v}</td>`).join('')}</tr>`; };
-  $('b-rows').innerHTML = row('Brier', [S.ensemble.brier, S.market.brier, S.v1.brier], (x) => x.toFixed(5)) + row('Log loss', [S.ensemble.log_loss, S.market.log_loss, S.v1.log_loss], (x) => x.toFixed(4));
-  const closed = 1 - C.stats_lr.mean / C.v1.mean;
-  $('verdict').textContent = `Still no, at the closing line, but v2 gets much closer. Across ${S.market.n.toLocaleString()} games it never trained on, the adaptive ensemble ties the sportsbook (difference ${C.ensemble.mean >= 0 ? '+' : ''}${C.ensemble.mean.toFixed(5)} Brier, inside the noise), and the stats-only model closed ${(closed * 100).toFixed(0)}% of the October model's gap to the market. A second study on opening lines found where an edge could live: the line moves toward the model before tip-off, so the live system now bets early.`;
-  const tiles = [
-    {label:"Ensemble's error minus market's", value:(C.ensemble.mean >= 0 ? '+' : '') + C.ensemble.mean.toFixed(5), sub:`Brier · 95% CI ${C.ensemble.ci_low.toFixed(5)} to ${C.ensemble.ci_high.toFixed(5)}`},
-    {label:'Information beyond the price', value:'p = ' + encD.p_value.toFixed(2), sub:'Encompassing test · near 0 would mean an edge'},
-    {label:'Return per $1 on ensemble bets', value:sgn(B.ensemble.flat_roi), sub:`${B.ensemble.n_bets.toLocaleString()} bets · CI ${sgn(B.ensemble.flat_roi_ci[0])} to ${sgn(B.ensemble.flat_roi_ci[1])}`},
-    {label:'Gap to market closed vs October', value:(closed * 100).toFixed(0) + '%', sub:`stats-only Brier ${S.stats_lr.brier.toFixed(4)} vs ${S.v1.brier.toFixed(4)}`},
-  ];
-  $('tiles').innerHTML = tiles.map((t) => `<div class="tile"><div class="label">${t.label}</div><div class="value num">${t.value}</div><div class="sub">${t.sub}</div></div>`).join('');
-  // ladder
-  const lad = ['v1', 'stats_gbm', 'stats_lr', 'mkt_lr', 'mkt_gbm', 'ensemble'];
-  const mx = Math.max(...lad.map((k) => C[k].mean));
-  $('ladder').innerHTML = lad.map((k) => `<div class="rung"><span><span class="key" style="background:var(${COL[k]})"></span>${NAMES[k]}</span><span class="track"><i style="width:${Math.max(0, C[k].mean) / mx * 100}%;background:var(${COL[k]})"></i></span><span class="num" style="text-align:right">${C[k].mean >= 0 ? '+' : '−'}${Math.abs(C[k].mean).toFixed(4)}</span></div>`).join('');
-  $('ladder-note').textContent = `Without the price, the best stats model is still ${C.stats_lr.mean.toFixed(4)} Brier behind it. Anchored on the price, the boosted-tree and ensemble models land within ±0.0002, where the 95% intervals include zero.`;
-  const imp = Object.entries(M().importance).slice(0, 10), im = imp[0][1];
-  const FL = {elo_logit:'Elo win chance', elo_diff:'Elo gap', d_str_pm:'Lineup strength (+/−)', d_str_gmsc:'Lineup strength (box)', d_miss_min:'Missing minutes', d_loss_gmsc:'Lost lineup quality', league_hca:'League home edge', d_delta_gmsc:'Lineup vs recent', star_out_home:'Home star out', star_out_away:'Away star out', season_frac:'Point in season', travel_km_away:'Away travel', form_diff:'Recent form', rest_diff:'Rest gap', tz_shift_away:'Time-zone shift'};
-  $('imp').innerHTML = imp.map(([k, v]) => `<div class="br"><span>${FL[k] || k}</span><span class="track"><i style="width:${v / im * 100}%"></i></span><span class="num" style="text-align:right">${(v * 100).toFixed(1)}%</span></div>`).join('');
-  // summary tables
-  const order = ['market', 'ensemble', 'mkt_gbm', 'mkt_lr', 'stats_lr', 'stats_gbm', 'v1'];
-  $('t-summary').innerHTML = `<thead><tr><th>Forecast</th><th class="n">Brier</th><th class="n">Log loss</th><th class="n">Winners</th></tr></thead><tbody>` +
-    order.map((k) => `<tr><td><span class="key" style="background:var(${COL[k]})"></span>${NAMES[k]}</td><td class="n">${S[k].brier.toFixed(4)}</td><td class="n">${S[k].log_loss.toFixed(4)}</td><td class="n">${pct(S[k].accuracy)}</td></tr>`).join('') + '</tbody>';
-  const encLab = {intercept:'Intercept', logit_market:"Market's log-odds", model_minus_market:"Ensemble's disagreement"};
-  $('t-enc').innerHTML = `<thead><tr><th>Term</th><th class="n">Coef</th><th class="n">Std err</th><th class="n">p-value</th></tr></thead><tbody>` +
-    E.map((r) => `<tr><td>${encLab[r.name]}</td><td class="n">${r.coef.toFixed(3)}</td><td class="n">${r.se.toFixed(3)}</td><td class="n">${r.p_value < 0.001 ? '<0.001' : r.p_value.toFixed(3)}</td></tr>`).join('') + '</tbody>';
-  $('enc-text').textContent = `The disagreement term is ${encD.coef.toFixed(2)} with p = ${encD.p_value.toFixed(2)}: pointing the right way, but too weak to separate from luck over ${S.market.n.toLocaleString()} games.`;
-  // selects
-  const SE = D.seasons, sOpts = SE.map((s, i) => `<option value="${i}">${s}</option>`).join('');
-  $('bt-from').innerHTML = sOpts; $('bt-to').innerHTML = sOpts; $('bt-to').value = SE.length - 1;
-  $('g-season').innerHTML = sOpts; $('g-season').value = Math.max(0, SE.indexOf('2023-24'));
-  $('g-team').innerHTML = D.teams.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
-  $('g-team').value = D.teams.findIndex((t) => t.abbr === 'DEN');
-  $('bt-model').innerHTML = [['pe', 'Ensemble'], ['pg', 'Market + trees'], ['pr', 'Market + regression'], ['ps', 'Stats only'], ['p1', 'October model']]
-    .map(([k, l], i) => `<button type="button" data-k="${k}" aria-pressed="${i === 0}">${l}</button>`).join('');
-  $('bt-model').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; btKey = b.dataset.k; $('bt-model').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); runBacktest(); });
-  ['bt-edge', 'bt-kelly', 'bt-cap', 'bt-from', 'bt-to'].forEach((id) => $(id).addEventListener('input', runBacktest));
-  ['g-season', 'g-team'].forEach((id) => $(id).addEventListener('input', drawGames));
-  const el = M().design.elo;
-  $('steps').innerHTML = [
-    ['Collect', 'History: 24,800 games of moneylines, spreads and totals since 2007, plus 453,000 player box-score lines from 2010-11 to 2023-24. Live: ESPN scores, DraftKings open and current lines, the injury report, and nba_api player logs.'],
-    ['Rate teams', `Margin-of-victory Elo (K ${el.k}, home ${el.hca} points, ${el.carry * 100}% kept each summer), recent form against Elo, and the league's rolling home margin.`],
-    ['Rate players', "Each player's minutes and per-minute Game Score and plus-minus, shrunk toward replacement level until he has played enough. Tonight's lineup = the recent rotation weighted by each player's chance of playing."],
-    ['Add schedule stress', 'Rest days, back-to-backs, 3 games in 4 nights, travel distance, time-zone shift, road-trip length and altitude.'],
-    ['Fit five learners, every two weeks', 'Logistic regression and LightGBM, with and without the price. The market-anchored versions start from the price and learn only corrections. Recent seasons count more (half-life ~3 years).'],
-    ['Blend and keep adapting', 'Exponential weights by recent log loss, with forgetting, decide each night how much to trust each learner. Bets: expected value above 2% at the posted price, quarter-Kelly, capped at 2% of bankroll.'],
-  ].map(([t, d]) => `<li><div><b>${t}</b><br><span class="small" style="font-size:14px">${d}</span></div></li>`).join('');
-  $('footer').innerHTML = `Data: odds from <a href="https://github.com/kyleskom/NBA-Machine-Learning-Sports-Betting">kyleskom/NBA-Machine-Learning-Sports-Betting</a>, player box scores from <a href="https://github.com/NocturneBear/NBA-Data-2010-2024">NocturneBear/NBA-Data-2010-2024</a>, live data from ESPN's public feeds. Backtest generated ${esc(D.generated)}. Research project, not betting advice.`;
+// ============================================================ rooms
+const ROOMS = ['desk', 'portfolio', 'experiments', 'models', 'data', 'about'];
+let room = 'desk';
+const drawn = {};
+function show(r) {
+  room = ROOMS.includes(r) ? r : 'desk';
+  ROOMS.forEach((k) => { $('room-' + k).classList.toggle('on', k === room); document.querySelector(`.rail a[data-room="${k}"]`).toggleAttribute('aria-current', k === room); if (k === room) document.querySelector(`.rail a[data-room="${k}"]`).setAttribute('aria-current', 'page'); });
+  draw(room);
+}
+function draw(r, force = false) {
+  if (!force && drawn[r]) return;
+  drawn[r] = true;
+  ({desk:drawDesk, portfolio:drawPortfolio, experiments:drawExperiments, models:drawModels, data:drawData, about:drawAbout})[r]?.();
+}
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1).split('/'); if (h[0] === 'experiments' && h[1]) expId = h[1]; show(h[0]); });
+
+// theme toggle: OS setting by default, the button stamps an explicit choice
+$('theme').addEventListener('click', () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('nba-lab-theme', document.documentElement.dataset.theme); } catch (e) {}
+  Object.keys(drawn).forEach((k) => drawn[k] = false); draw(room);
+});
+try { const t = localStorage.getItem('nba-lab-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+
+// ============================================================ header: heartbeat
+function drawHeader() {
+  const P = L?.lab?.pipeline || {}, runs = P.runs || [];
+  const mins = L ? (Date.now() - new Date(L.generated)) / 60000 : 1e9;
+  const mx = Math.max(...runs.map((r) => r[1]), 30);
+  $('trace').innerHTML = runs.length ? runs.map((r) => `<i class="${r[2] ? '' : 'fail'}" style="height:${Math.max(12, r[1] / mx * 100)}%" title="${esc(new Date(r[0]).toLocaleString())}: ${r[1]} s${r[2] ? '' : ', failed'}"></i>`).join('')
+    : Array.from({length:48}, () => '<i style="height:12%;opacity:.25"></i>').join('');
+  $('trace').setAttribute('aria-label', `Last ${runs.length} cloud runs; bar height is run time`);
+  const left = P.oddsapi_left;
+  $('trace-cap').innerHTML = L ? `<span><span class="pulse ${mins < 15 ? 'on' : ''}"></span>${mins < 15 ? 'Live' : 'Stale'} · updated ${ago(L.generated)}</span>${(P.runs_total || runs.length) ? `<span>${num(P.runs_total || runs.length)} runs logged</span>` : ''}<span>Models retrained ${ago(P.last_retrain || L.trained)}</span>${left ? `<span>${left} price credits left this month</span>` : ''}`
+    : 'No live file reached. The cloud runner may be paused.';
+  const R = L?.paper?.rules || {};
+  const open = Object.values(R).reduce((s, v) => s + (v.open || 0), 0), settled = Object.values(R).reduce((s, v) => s + (v.settled || 0), 0);
+  const today = (L?.games || []).filter((g) => g.date === L.day).length;
+  $('bay-stats').innerHTML = [[today, 'games today'], [open, 'bets open'], [settled, 'bets settled']].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+  $('nb-desk').textContent = today || ''; $('nb-port').textContent = open ? `${open} open` : '';
 }
 
-// ---------------- Opening-line study
-function renderOpenline(O) {
-  if (!O || !O.brier) return;
-  const b = O.brier, m = O.line_move, c = O.brier_blend_minus_open, B = O.bets || {};
-  const ref = (e) => B[`reference book, open | EV>${e}%`], refc = (e) => B[`reference book, close | EV>${e}%`];
-  const main = ref(3) || ref(2);
-  $('ol-lede').textContent = `${O.n_games.toLocaleString()} games from ${O.from} to ${O.to}, with ESPN's opening and closing moneylines. The model may use only what is known when the line opens: results, Elo, schedule and each team's previous lineup, never that day's injury report.`;
-  const tiles = [
-    {label:'How much the price sharpens before tip-off', value:`${b.open.toFixed(4)} → ${b.close.toFixed(4)}`, sub:'Brier, opening line → closing line'},
-    {label:'Model + opening price vs the opening price', value:(c.mean >= 0 ? '+' : '') + c.mean.toFixed(5), sub:`Brier · 95% CI ${c.ci[0].toFixed(5)} to ${c.ci[1].toFixed(5)} · a tie`},
-    {label:'Line moves toward the model', value:pct(m.toward_model_share, 0), sub:`of ${m.n_disagree.toLocaleString()} big disagreements · slope ${m.slope.toFixed(2)}, p ${m.p_value < 0.001 ? '< 0.001' : '= ' + m.p_value.toFixed(3)}`},
-    {label:'Closing-line value, main rule (EV > 3%)', value:main ? `${main.avg_clv >= 0 ? '+' : '−'}${Math.abs(main.avg_clv * 100).toFixed(2)} pts` : '—', sub:main ? `${main.n} bets · ${pct(main.clv_positive_share, 0)} beat the close` : ''},
-  ];
-  const ths = [1, 2, 3, 5].filter((e) => ref(e)), mx = Math.max(...ths.map((e) => ref(e).avg_clv), 0.01);
-  const ci = (v) => `${sgn(v.roi_ci[0])} to ${sgn(v.roi_ci[1])}`;
-  const rowsT = Object.entries(B).map(([k, v]) => `<tr><td>${esc(k.replace(' | ', ', ').replace('reference book', 'One book').replace('best book', 'Best of all books'))}</td><td class="n">${v.n}</td><td class="n">${sgn(v.roi)}</td><td class="n">${ci(v)}</td><td class="n">${v.avg_clv == null ? '—' : (v.avg_clv >= 0 ? '+' : '−') + Math.abs(v.avg_clv * 100).toFixed(2)}</td><td class="n">${v.clv_positive_share == null ? '—' : pct(v.clv_positive_share, 0)}</td></tr>`).join('');
-  $('ol-body').innerHTML = `<div class="tiles" style="margin-bottom:16px">${tiles.map((t) => `<div class="tile"><div class="label">${t.label}</div><div class="value num">${t.value}</div><div class="sub">${t.sub}</div></div>`).join('')}</div>
-   <div class="grid-2">
-    <div class="panel"><div class="chart-title">Closing-line value climbs with the size of the disagreement</div><div class="chart-sub">Bets at one book's opening price. Average points of fair probability gained by the close. The bookmaker's cut at one book is about 2–2.5 points: above that line is profit territory.</div>
-     <div class="bars" style="margin-top:12px">${ths.map((e) => `<div class="br"><span>EV &gt; ${e}% · ${ref(e).n} bets</span><span class="track"><i style="width:${Math.max(0, ref(e).avg_clv) / mx * 100}%;background:var(--stats)"></i></span><span class="num" style="text-align:right">${ref(e).avg_clv >= 0 ? '+' : '−'}${Math.abs(ref(e).avg_clv * 100).toFixed(2)}</span></div>`).join('')}</div>
-     <p class="small" style="margin-top:12px">The same model bet at the <b>closing</b> price loses about ${refc(2) ? sgn(Math.abs(refc(2).roi)).slice(1) : '9%'} per dollar: the edge exists only before the market catches up. That is why the live system's main rule bets early and stops once the line has moved 1.5 points.</p></div>
-    <div class="panel"><div class="chart-title">By season</div><div class="chart-sub">Brier score; lower is better. The closing line beats the open every season.</div>
-     <div class="tbl-wrap"><table class="t"><thead><tr><th>Season</th><th class="n">Games</th><th class="n">Open</th><th class="n">Close</th><th class="n">Model + open</th><th class="n">Stats only</th></tr></thead><tbody>${(O.by_season || []).map((r) => `<tr><td>${esc(r.season)}</td><td class="n">${r.n}</td><td class="n">${r.open.toFixed(4)}</td><td class="n">${r.close.toFixed(4)}</td><td class="n">${r.blend.toFixed(4)}</td><td class="n">${r.stats_only.toFixed(4)}</td></tr>`).join('')}</tbody></table></div></div>
-    <div class="panel" style="grid-column:1/-1"><div class="chart-title">Every rule tested</div><div class="chart-sub">Return per $1 with 95% intervals that resample game nights. 16 rules were tried, so expect at least one to look good by luck. "Best book" prices come almost entirely from 2023-24, the only season with many books.</div>
-     <div class="tbl-wrap"><table class="t"><thead><tr><th>Where / rule</th><th class="n">Bets</th><th class="n">Return</th><th class="n">95% CI</th><th class="n">CLV, pts</th><th class="n">Beat close</th></tr></thead><tbody>${rowsT}</tbody></table></div></div>
-   </div>
-   ${moveHTML(O)}${totalsHTML(O)}${propsHTML(O)}${halvesHTML(O)}${restHTML(O)}${refsHTML(O)}
-   <p class="small" style="margin-top:12px">Caveat: any independent forecast shows some line movement toward it when opening prices are noisy. What counts is closing-line value larger than the bookmaker's cut, which so far holds only for the larger disagreements, on small samples. The live paper record above is the forward test.</p>`;
-}
-
-function betRows(B, clvKey, clvFmt) {
-  return Object.entries(B || {}).filter(([k, v]) => v && v.n).map(([k, v]) => `<tr><td>${esc(k.replace(' | ', ', '))}</td><td class="n">${v.n}</td><td class="n">${v.win_rate != null ? pct(v.win_rate, 1) : '—'}</td><td class="n">${sgn(v.roi)}</td><td class="n">${v.roi_ci ? `${sgn(v.roi_ci[0])} to ${sgn(v.roi_ci[1])}` : '—'}</td><td class="n">${v[clvKey] == null ? '—' : clvFmt(v[clvKey])}</td><td class="n">${v.clv_positive_share == null ? '—' : pct(v.clv_positive_share, 0)}</td></tr>`).join('');
-}
-const thead = '<thead><tr><th>Rule</th><th class="n">Bets</th><th class="n">Won</th><th class="n">Return</th><th class="n">95% CI</th><th class="n">CLV</th><th class="n">Beat close</th></tr></thead>';
-function moveHTML(O) {
-  const m = O.move; if (!m) return '';
-  return `<div class="panel" style="margin-top:16px"><div class="chart-title">Line-move model: predict where the line closes</div>
-   <div class="chart-sub">Ridge regression on what is known at the open (the model's disagreement, the price itself, rest, travel, lineups, the totals gap) predicting the move from open to close. Walk-forward on ${m.n_games.toLocaleString()} games. It explains ${(m.r2_vs_no_move * 100).toFixed(1)}% of the variance in line moves (correlation ${m.corr.toFixed(2)}). Bets need the predicted move to beat half the bookmaker's margin.</div>
-   <div class="tbl-wrap"><table class="t">${thead}<tbody>${betRows(m.bets, 'avg_clv', (x) => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(2) + ' pts')}</tbody></table></div></div>`;
-}
-function totalsHTML(O) {
-  const t = O.totals; if (!t) return '';
-  const lm = t.line_move || {}, vc = t.vs_close || {};
-  return `<div class="panel" style="margin-top:16px"><div class="chart-title">Totals (over/under) at the open</div>
-   <div class="chart-sub">${t.n_games.toLocaleString()} games. Average miss: opening total ${t.mae_open.toFixed(2)} pts, closing total ${t.mae_close.toFixed(2)}, model ${t.mae_model.toFixed(2)}. The total moves toward the model ${lm.toward_model_share == null ? '—' : pct(lm.toward_model_share, 0)} of the time when they differ by 3+ points (slope ${lm.slope?.toFixed(2)}, p ${lm.p_value < 0.001 ? '< 0.001' : '= ' + lm.p_value?.toFixed(3)}). Break-even at −110 is ${pct(t.breakeven, 1)}.${vc.n_games ? ` Against closing totals since 2013 (${vc.n_games.toLocaleString()} games) the model misses by ${vc.mae_model.toFixed(2)} vs the line's ${vc.mae_line.toFixed(2)}: the close is hard to beat here too.` : ''}</div>
-   <div class="tbl-wrap"><table class="t">${thead}<tbody>${betRows(t.bets, 'avg_clv_pts', (x) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + ' pts')}</tbody></table></div></div>`;
-}
-
-function propsHTML(O) {
-  const P = O.props; if (!P || P.error || !P.pts) return '';
-  const NM = {pts:'Points', reb:'Rebounds', ast:'Assists', fg3m:'Threes'};
-  const rows = Object.entries(P).filter(([k, r]) => r && r.mae).map(([k, r]) => {
-    const d = Object.entries(r.disagree || {}), top = d[d.length - 1], mid = d[1] || d[0];
-    const nb = r.teammate_newly_out || {};
-    return `<tr><td>${NM[k] || k}</td><td class="n">${r.mae['season average'].toFixed(2)}</td><td class="n">${r.mae.model.toFixed(2)}</td><td class="n">${(nb.bias?.['season average'] ?? 0).toFixed(2)} → ${(nb.bias?.model ?? 0).toFixed(2)}</td><td class="n">${mid ? `${pct(mid[1].right_side_of_season_avg, 0)} <span class="small">(${mid[0]}, n ${mid[1].n.toLocaleString()})</span>` : '—'}</td><td class="n">${r.recent?.disagree?.[mid?.[0]] ? pct(r.recent.disagree[mid[0]].right_side_of_season_avg, 0) : '—'}</td></tr>`;
-  }).join('');
-  const r = P.pts;
-  return `<div class="panel" style="margin-top:16px"><div class="chart-title">Player props: projections vs simple averages</div>
-   <div class="chart-sub">LightGBM per stat, refit each season on earlier seasons (${r.n.toLocaleString()} rotation player-games, ${esc(r.from)} to ${esc(r.to)}). Inputs: minutes and per-minute rates at several horizons, opponent allowances, the game's total and spread, rest, and usage from teammates who are out tonight. "Right side" = how often the result landed on the model's side of a line set at the player's season average, when the model disagreed by the amount shown.</div>
-   <div class="tbl-wrap"><table class="t"><thead><tr><th>Stat</th><th class="n">Avg miss, season avg</th><th class="n">Avg miss, model</th><th class="n">Bias when a teammate is newly out</th><th class="n">Right side vs season-avg line</th><th class="n">Same, 2024-25 on</th></tr></thead><tbody>${rows}</tbody></table></div>
-   <p class="small">Verdict: the model beats every simple projection, most of all when a teammate has just been ruled out (simple averages run low; the model is unbiased). Real prop lines are smarter than a season average, so the right-side rates are an upper bound. Next step: compare with real prop lines going forward.</p></div>`;
-}
-function halvesHTML(O) {
-  const H = O.halves; if (!H || H.error || !H.h1) return '';
-  const tr = (lab, r) => Object.entries(r.vs_fixed_line || {}).map(([k, v]) => `<tr><td>${lab}, model ${esc(k)} off</td><td class="n">${v.n.toLocaleString()}</td><td class="n">${pct(v.win_rate, 1)}</td><td class="n">${sgn(v.roi_at_110)}</td><td class="n">${sgn(v.roi_ci[0])} to ${sgn(v.roi_ci[1])}</td></tr>`).join('');
-  return `<div class="panel" style="margin-top:16px"><div class="chart-title">First half and first quarter: team start speed</div>
-   <div class="chart-sub">${H.n_games.toLocaleString()} games with quarter scores since ${esc(H.from)}. Baseline: the league's share of the full-game closing total (1H ${pct(H.h1.ratio_last, 1)}, Q1 ${pct(H.q1.ratio_last, 1)}). Model: that share plus each team's start-speed tendency (offence and defence, earlier games only) and the spread. Start speed persists within a season: correlation ${H.persistence_corr?.toFixed(2)} between a team's first and second halves of the season.</div>
-   <div class="kv"><div>Average miss on the 1H total</div><div>${H.h1.mae_fixed.toFixed(2)} fixed share → ${H.h1.mae_team.toFixed(2)} model</div><div>Average miss on the Q1 total</div><div>${H.q1.mae_fixed.toFixed(2)} → ${H.q1.mae_team.toFixed(2)}</div></div>
-   <div class="tbl-wrap"><table class="t"><thead><tr><th>Against a line set at the fixed share</th><th class="n">Bets</th><th class="n">Won</th><th class="n">Return at −110</th><th class="n">95% CI</th></tr></thead><tbody>${tr('1H', H.h1)}${tr('Q1', H.q1)}</tbody></table></div>
-   <p class="small">Verdict: promising but unproven. Those returns assume the book sets half lines with a fixed share; books that adjust for teams would erase part or all of it. Real first-half lines are needed to know.</p></div>`;
-}
-function restHTML(O) {
-  const r = O.rest; if (!r) return '';
-  const seg = (x) => x ? `${pct(x.actual_sit, 1)} actually sat, ${pct(x.predicted_sit, 1)} predicted (${x.n.toLocaleString()})` : '—';
-  return `<div class="panel" style="margin-top:16px"><div class="chart-title">Star-rest predictor: who sits before the injury report?</div>
-   <div class="chart-sub">LightGBM on every rotation player-game since 2010, refit each season on earlier seasons only: back-to-backs, minutes load, recent absences, a player's own rest history, years in the league, standings late in the season. Tested on ${r.n.toLocaleString()} player-games since the study start. Brier score ${r.brier.toFixed(3)} vs ${r.brier_old.toFixed(3)} for "whoever played last game plays tonight"${r.auc_who_sits ? `; it ranks who sits with AUC ${r.auc_who_sits.toFixed(2)}` : ''}.</div>
-   <div class="kv"><div>Played last game, all rotation players</div><div>${seg(r.played_last_sits)}</div><div>Stars</div><div>${seg(r.stars)}</div><div>Stars on the 2nd night of a back-to-back</div><div>${seg(r.stars_b2b)}</div>
-    <div>Line-move model, R² without → with</div><div>${(r.move_r2_without * 100).toFixed(1)}% → ${(r.move_r2_with * 100).toFixed(1)}%</div></div>
-   <p class="small">Verdict: accurate, but ${r.used_live ? 'it adds enough to the line-move model to be used live.' : 'it barely improves the line-move model, so the betting rules do not use it: books already price predictable rest when they open the line. It is shown on game cards as information.'}</p></div>`;
-}
-function refsHTML(O) {
-  const f = O.refs; if (!f || !f.n_games || f.error) return '';
-  const p = (x) => x.p_value < 0.001 ? '< 0.001' : '= ' + x.p_value.toFixed(2);
-  const tb = f.top_vs_bottom_fifth || {};
-  return `<div class="panel" style="margin-top:16px"><div class="chart-title">Referee crews</div>
-   <div class="chart-sub">${f.n_games.toLocaleString()} games and ${f.n_refs} officials since 2023-24. Each official's average result vs the closing line, using only earlier games and shrunk heavily toward zero; a crew is the average of its members. Crews are announced the morning of the game, after most opening lines.</div>
-   <div class="kv"><div>Crew effect vs final total beyond the closing line</div><div>slope ${f.vs_close.slope.toFixed(2)}, p ${p(f.vs_close)}</div>
-    <div>Total moves toward the crew, open → close</div><div>slope ${f.market_move.slope.toFixed(2)}, p ${p(f.market_move)}</div>
-    <div>Crew home effect vs home margin beyond the spread</div><div>slope ${f.home_margin.slope.toFixed(2)}, p ${p(f.home_margin)}</div>
-    <div>Highest-scoring fifth of crews vs lowest</div><div>over the close ${pct(tb.over_close_rate_top, 1)} vs ${pct(tb.over_close_rate_bottom, 1)}</div></div>
-   ${Object.keys(f.bets || {}).length ? `<div class="tbl-wrap"><table class="t">${thead}<tbody>${betRows(f.bets, 'x', () => '—')}</tbody></table></div>` : ''}
-   <p class="small">Verdict: no reliable referee effect yet: crews differ by under half a point once noise is removed, and nothing is statistically significant. Crews are collected every day, so this rerun each week will tell if one emerges.</p></div>`;
-}
-
-// ---------------- Tonight
-function renderLive(L) {
-  if (!L || !L.games) { $('livebar').innerHTML = '<span><span class="dot"></span>No live file yet. Run the live system (see Run it live).</span>'; $('cards').innerHTML = ''; return; }
-  const when = new Date(L.generated);
-  const mins = Math.round((Date.now() - when) / 60000);
-  const fresh = !L.snapshot && mins < 30;
-  const st = L.status || {};
-  $('livebar').innerHTML = `<span><span class="dot ${fresh ? 'on' : ''}"></span>${L.snapshot ? 'Snapshot' : 'Live'} · updated ${esc(when.toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}))}${mins < 600 ? ` (${mins} min ago)` : ''}</span>` +
-    Object.entries(st).map(([k, v]) => `<span>${esc(k)}: ${esc(v)}</span>`).join('') +
-    (L.snapshot ? '<span>Install the desktop app or run the live loop for updates every 10 minutes.</span>' : '');
-  if (!L.games.length) { $('cards').innerHTML = '<div class="panel small">No games today or tomorrow.</div>'; }
+// ============================================================ DESK
+let feedKind = 'all';
+function drawDesk() {
+  if (!L) { $('slate').innerHTML = '<div class="panel empty">The live file has not loaded. The cloud runner writes it every 5 minutes.</div>'; return; }
+  const ev = L.lab?.events || [], day = 864e5, now = Date.now();
+  const in24 = (k) => ev.filter((e) => e.kind === k && now - new Date(e.ts) < day).length;
+  const R = L.paper?.rules || {}, open = Object.values(R).reduce((s, v) => s + (v.open || 0), 0);
+  const led = (L.lab?.ledger || []).filter((b) => b.won != null && now - new Date(b.date + 'T23:00:00') < 7 * day);
+  const w = led.filter((b) => b.won === 1).length, l = led.filter((b) => b.won === 0).length;
+  $('desk-gauges').innerHTML = [
+    [(L.games || []).filter((g) => g.date === L.day).length, 'Games today', `${(L.games || []).length} on the board incl. tomorrow`],
+    [open, 'Paper bets open', 'across six rules'],
+    [in24('line'), 'Line moves, 24 h', '1+ point of win probability'],
+    [in24('injury'), 'Injury changes, 24 h', 'chance to play moved 15+ pts'],
+    [`${w}–${l}`, 'Settled, last 7 days', 'all rules'],
+  ].map(([v, lab, s]) => `<div class="gauge"><div class="v">${v}</div><div class="l">${lab}</div><div class="s">${s}</div></div>`).join('');
+  const games = L.games || [];
+  if (!games.length) $('slate').innerHTML = '<div class="panel empty">No games today or tomorrow. The lab keeps collecting injury and line data in the meantime.</div>';
   else {
-    const days = [...new Set(L.games.map((g) => g.date || L.day))];
-    $('cards').innerHTML = days.map((d) => `<h3 style="grid-column:1/-1;margin-top:6px">${esc(new Date(d + 'T12:00:00').toLocaleDateString([], {weekday:'long', month:'short', day:'numeric'}))}</h3>` +
-      L.games.filter((g) => (g.date || L.day) === d).map(card).join('')).join('');
+    const open_ = new Set([...document.querySelectorAll('details.game[open]')].map((d) => d.dataset.g));
+    const days = [...new Set(games.map((g) => g.date || L.day))];
+    const tip = (g) => g.start_utc ? new Date(g.start_utc).getTime() : 0;
+    $('slate').innerHTML = days.map((d) => `<div class="slate-day">${esc(dayLabel(d))}</div>` + games.filter((g) => (g.date || L.day) === d).sort((a, b) => tip(a) - tip(b)).map((g) => gameRow(g, open_.has(g.game_id))).join('')).join('');
   }
-  const w = L.weights || {}, wm = Math.max(...Object.values(w), 0.01);
-  $('wnow').innerHTML = Object.entries(w).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="br"><span><span class="key" style="background:var(${COL[k]})"></span>${NAMES[k] || esc(k)}</span><span class="track"><i style="width:${v / wm * 100}%;background:var(${COL[k]})"></i></span><span class="num" style="text-align:right">${(v * 100).toFixed(0)}%</span></div>`).join('');
-  const P = L.paper || {};
-  const R = P.rules || {ens2:{label:'Ensemble at current line, EV > 2%', open:P.open ?? 0, settled:P.settled ?? 0, avg_clv:P.avg_clv, roi:P.roi}};
-  const clvCell = (v) => { if (v.avg_clv == null) return '—'; const k = v.market === 'total' ? 1 : 100, u = v.market === 'total' ? ' pts' : '';
-    return `<span class="${v.avg_clv > 0 ? 'pos' : 'neg'}">${v.avg_clv >= 0 ? '+' : '−'}${Math.abs(v.avg_clv * k).toFixed(2)}${u}</span>${v.clv_se ? ` <span class="small">±${(1.96 * v.clv_se * k).toFixed(2)}</span>` : ''}`; };
-  const ret = (v) => v.flat_roi ?? v.roi;
-  $('paper').innerHTML = `<thead><tr><th>Rule</th><th class="n">Open</th><th class="n">Settled</th><th class="n">Won</th><th class="n">Avg CLV</th><th class="n">Beat close</th><th class="n">Flat return</th></tr></thead><tbody>` +
-    Object.values(R).map((v) => `<tr><td style="white-space:normal">${esc(v.label)}</td><td class="n">${v.open ?? 0}</td><td class="n">${v.settled ?? 0}</td><td class="n">${v.win_rate == null ? '—' : pct(v.win_rate, 0)}</td><td class="n">${clvCell(v)}</td><td class="n">${v.beat_close == null ? '—' : pct(v.beat_close, 0)}</td><td class="n">${ret(v) == null ? '—' : sgn(ret(v))}</td></tr>`).join('') + '</tbody>';
+  drawFeed();
 }
-function card(g) {
-  const p = g.p || {}, pe = p.ensemble, pk = p.market, ln = g.line || {};
-  const tip = g.start_utc ? new Date(g.start_utc).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) : '';
-  const score = g.score ? `<span class="num">${g.score[1]}–${g.score[0]}</span>` : '';
-  const mv = (a, b) => a == null || b == null || a === b ? '' : ` <span class="small">(open ${fmtML(a)})</span>`;
+function spark(g) {
+  const h = (g.line_history || []).filter((x) => x.ml_home != null && x.ml_away != null);
+  if (h.length < 2) return '<svg class="spark" aria-hidden="true"></svg>';
+  const p = h.map((x) => { const a = impl(x.ml_home), b = impl(x.ml_away); return a / (a + b); });
+  const lo = Math.min(...p) - 0.01, hi = Math.max(...p) + 0.01, W = 90, H = 30;
+  const xy = p.map((v, i) => [i / (p.length - 1) * (W - 4) + 2, H - 3 - (v - lo) / (hi - lo) * (H - 6)]);
+  const moved = p[p.length - 1] - p[0];
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(g.home)} win chance ${pct(p[0], 0)} at the open, ${pct(p[p.length - 1], 0)} now"><path d="M${xy.map((q) => q.map((v) => v.toFixed(1)).join(',')).join('L')}"/><circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1]}" r="2.5"/><title>${esc(g.home)} ${pct(p[0], 0)} → ${pct(p[p.length - 1], 0)} (${moved >= 0 ? '+' : '−'}${Math.abs(moved * 100).toFixed(1)} pts)</title></svg>`;
+}
+function gameRow(g, isOpen) {
+  const p = g.p || {}, pe = p.ensemble, pk = p.market;
+  const time = g.state === 'pre' ? (g.start_utc ? hm(g.start_utc) : '') : esc(g.status || g.state);
+  const score = g.score ? `<span class="sc">${g.score[1]}–${g.score[0]}</span>` : '';
+  const bets = new Set((g.locked || []).map((b) => b.rule));
+  (g.picks || []).forEach((x) => { if (x.bet) bets.add(x.rule); });
+  const tags = RULE_ORDER.filter((r) => bets.has(r)).map((r) => `<span class="tag bet" title="${esc(L.rules?.[r]?.label || r)}">${esc(RULE_SHORT[r])}</span>`).join('') || `<span class="tag">No bet</span>`;
+  return `<details class="game" data-g="${esc(g.game_id)}" ${isOpen ? 'open' : ''}>
+   <summary><div class="g-time"><b>${time}</b>${g.state === 'pre' ? 'tip-off' : ''}</div>
+    <div class="g-teams">${esc(g.away)} @ ${esc(g.home)}${score}</div>
+    <div class="g-prob"><div class="pb" role="img" aria-label="${esc(g.home)} win chance: ensemble ${pct(pe)}, market ${pct(pk)}"><i style="width:${(pe || 0) * 100}%"></i>${pk != null ? `<span class="mk" style="left:calc(${pk * 100}% - 1px)"></span>` : ''}</div>
+     <div class="pb-cap"><span>${esc(g.home)} ${pct(pe, 0)} ensemble</span><span>${pct(pk, 0)} market</span></div></div>
+    <div class="g-spark">${spark(g)}</div>
+    <div class="tags">${tags}</div></summary>
+   <div class="g-body">${gameDetail(g)}</div></details>`;
+}
+function gameDetail(g) {
+  const p = g.p || {}, ln = g.line || {};
+  const mv = (a, b) => a == null || b == null || a === b ? '' : ` <span class="muted">(open ${fmtML(a)})</span>`;
   const sp = (x) => x == null ? '—' : (x > 0 ? `${esc(g.home)} −${x}` : x < 0 ? `${esc(g.away)} −${-x}` : 'Pick');
-  const rows = [['ensemble', pe], ['market', pk], ['early', p.early], ['move', p.move], ['mkt_gbm', p.mkt_gbm], ['stats_lr', p.stats_lr]]
-    .filter(([k, v]) => v != null)
-    .map(([k, v]) => `<div><span class="key" style="background:var(${COL[k]})"></span>${NAMES[k]}</div><div>${pct(v)}</div>`).join('') +
-    (g.p_open != null ? `<div class="small">Opening fair price${g.line_move != null ? `, moved ${(g.line_move * 100).toFixed(1)} pts since` : ''}</div><div class="small">${pct(g.p_open)}</div>` : '');
-  const inj = (side, team) => (g.injuries?.[side] || []).slice(0, 4).map((x) => `<li><span>${esc(team)} · ${esc(x.player)} <span class="small">${x.minutes ? x.minutes + ' min' : ''}</span></span><span class="st">${esc(x.status)} · ${pct(x.play_prob, 0)}</span></li>`).join('');
-  const injHTML = inj('away', g.away) + inj('home', g.home);
-  const rw = (side, team) => (g.rest_watch?.[side] || []).filter((x) => x.p_sit >= 0.06).map((x) => `<li><span>${esc(team)} · ${esc(x.player)} <span class="small">${x.minutes} min${x.b2b ? ' · back-to-back' : ''}${x.played_last ? '' : ' · missed last game'}</span></span><span class="st">${pct(x.p_sit, 0)} to sit</span></li>`).join('');
-  const rwHTML = rw('away', g.away) + rw('home', g.home);
+  const fc = [['ensemble', p.ensemble], ['market', p.market], ['early', p.early], ['move', p.move], ['mkt_gbm', p.mkt_gbm], ['stats_lr', p.stats_lr]].filter(([k, v]) => v != null)
+    .map(([k, v]) => `<span><span class="key" style="background:var(${MODEL[k][1]})"></span>${MODEL[k][0]}</span><span>${pct(v)}</span>`).join('');
+  const books = (g.books || []).slice(0, 6).map((b) => `<span>${esc(b.source === 'espn' ? 'DraftKings (ESPN)' : b.source)}</span><span>${fmtML(b.ml_away)} / ${fmtML(b.ml_home)}${b.total != null ? ` · ${b.total}` : ''}</span>`).join('');
+  const inj = (side, team) => (g.injuries?.[side] || []).slice(0, 4).map((x) => `<li><span>${esc(team)} ${esc(x.player)}</span><span class="muted">${esc(x.status)}, ${pct(x.play_prob, 0)}</span></li>`).join('');
+  const rw = (side, team) => (g.rest_watch?.[side] || []).filter((x) => x.p_sit >= 0.06).map((x) => `<li><span>${esc(team)} ${esc(x.player)}${x.b2b ? ' <span class="muted">b2b</span>' : ''}</span><span class="muted">${pct(x.p_sit, 0)} to sit</span></li>`).join('');
+  const injH = inj('away', g.away) + inj('home', g.home), rwH = rw('away', g.away) + rw('home', g.home);
   const rf = g.refs;
-  const refHTML = rf ? `<div class="small"><b>Referees:</b> ${rf.crew.map(esc).join(', ')}${rf.tot != null ? ` · crew history ${rf.tot >= 0 ? '+' : '−'}${Math.abs(rf.tot).toFixed(1)} pts vs closing totals, ${rf.home >= 0 ? '+' : '−'}${Math.abs(rf.home).toFixed(1)} home margin vs spread (not a proven edge)` : ''}</div>` : '<div class="small">Referees: not posted yet (usually announced the morning of the game).</div>';
-  const RL = (L && L.rules) || {ens2:{label:'Ensemble at current line, EV > 2%'}};
   const locked = Object.fromEntries((g.locked || []).map((b) => [b.rule, b]));
-  const picks = g.picks || (g.pick ? [{...g.pick, rule:'ens2', why:g.pick.bet ? null : 'EV under 2%'}] : []);
-  const pick = !picks.length ? (g.state === 'pre' ? 'No price yet.' : 'Game under way or final.') : picks.map((x) => {
-    const lab = RL[x.rule]?.label || x.rule, lk = locked[x.rule];
-    const what = (side, line, price) => side === 'over' || side === 'under' ? `${side} ${line} ${fmtML(price)}` : `${esc(side === 'home' ? g.home : side === 'away' ? g.away : side)} ${fmtML(price)}`;
-    if (lk) return `<div><b>${esc(lab)}:</b> paper bet ${what(lk.side, lk.line, lk.price)} at ${esc(lk.book)}, realistic EV <span class="${lk.ev > 0 ? 'pos' : 'neg'}">${sgn(lk.ev)}</span>, stake ${pct(lk.stake, 2)}</div>`;
-    if (x.bet) return `<div><b>${esc(lab)}:</b> paper bet ${what(x.side, x.line, x.ml)} at ${esc(x.book)}, realistic EV <span class="${x.ev_realistic > 0 ? 'pos' : 'neg'}">${sgn(x.ev_realistic ?? x.ev)}</span></div>`;
-    return `<div><b>${esc(lab)}:</b> no bet. ${what(x.side, x.line, x.ml)}${x.market === 'total' ? '' : ` EV <span class="${x.ev > 0 ? 'pos' : 'neg'}">${sgn(x.ev)}</span>`}${x.why ? ` (${esc(x.why)})` : ''}</div>`;
+  const what = (side, lineV, price) => side === 'over' || side === 'under' ? `${side} ${lineV} ${fmtML(price)}` : `${esc(side === 'home' ? g.home : side === 'away' ? g.away : side)} ${fmtML(price)}`;
+  const rules = RULE_ORDER.map((r) => {
+    const x = (g.picks || []).find((y) => y.rule === r), lk = locked[r]; if (!x && !lk) return '';
+    const lab = `<span class="key" style="background:var(${RULE_COL[r]})"></span><b>${esc(RULE_SHORT[r])}</b>`;
+    if (lk) return `<li class="why">${lab}: bet ${what(lk.side, lk.line, lk.price)} at ${esc(lk.book === 'espn' ? 'DraftKings' : lk.book)}, stake ${pct(lk.stake, 2)}</li>`;
+    if (x.bet) return `<li class="why">${lab}: bet ${what(x.side, x.line, x.ml)} at ${esc(x.book)}</li>`;
+    return `<li class="why">${lab}: pass${x.why ? `, ${esc(x.why)}` : ''}</li>`;
   }).join('');
-  return `<article class="card" aria-label="${esc(g.away)} at ${esc(g.home)}">
-   <div class="card-top"><span class="matchup">${esc(g.away)} @ ${esc(g.home)}</span><span class="small">${esc(g.state === 'pre' ? tip : g.status)} ${score}</span></div>
-   <div><div class="prob"><span>${esc(g.home)} win chance, ensemble</span><b>${pct(pe)}</b></div>
-    <div class="pbar" role="img" aria-label="Ensemble ${pct(pe)}, market ${pct(pk)}"><div class="fill" style="width:${(pe || 0) * 100}%"></div>${pk != null ? `<div class="mk" style="left:calc(${pk * 100}% - 1px)"></div>` : ''}</div>
-    <div class="legend"><span><span class="key k-model"></span>Ensemble</span><span><span class="key k-market"></span>Market ${pct(pk)}</span></div></div>
-   <div class="kv">${rows}</div>
-   <div class="kv"><div>Moneyline ${esc(g.away)}</div><div>${fmtML(ln.ml_away)}${mv(ln.ml_away_open, ln.ml_away)}</div><div>Moneyline ${esc(g.home)}</div><div>${fmtML(ln.ml_home)}${mv(ln.ml_home_open, ln.ml_home)}</div>
-    <div>Spread</div><div>${sp(ln.spread)}${ln.spread_open != null && ln.spread_open !== ln.spread ? ` <span class="small">(open ${sp(ln.spread_open)})</span>` : ''}</div><div>Total</div><div>${ln.total ?? '—'}${ln.total_open != null && ln.total_open !== ln.total ? ` <span class="small">(open ${ln.total_open})</span>` : ''}</div>
-    ${g.totals && g.totals.pred != null ? `<div>Total, model</div><div>${g.totals.pred.toFixed(1)} <span class="small">vs ${ln.total ?? '—'}</span></div>` : ''}
-    <div>Elo</div><div>${g.elo ? `${Math.round(g.elo[1])} / ${Math.round(g.elo[0])}` : '—'}</div><div>Rest, days</div><div>${g.rest ? `${g.rest[1]} / ${g.rest[0]}` : '—'}</div>
-    <div>${esc(g.away)} travel</div><div>${g.travel_km_away != null ? Math.round(g.travel_km_away).toLocaleString() + ' km' : '—'}</div></div>
-   ${injHTML ? `<div><div class="small" style="margin-bottom:4px">Injury report, rotation players, chance to play</div><ul class="inj">${injHTML}</ul></div>` : '<div class="small">No rotation players on the injury report.</div>'}
-   ${rwHTML ? `<div><div class="small" style="margin-bottom:4px">Rest predictor: not on the report, but might sit</div><ul class="inj">${rwHTML}</ul></div>` : ''}
-   ${refHTML}
-   <div class="pick" style="display:grid;gap:4px">${pick}</div></article>`;
+  return `<div><h4>Forecasts, ${esc(g.home)} win</h4><div class="kv">${fc}${g.p_open != null ? `<span class="muted">Fair price at the open</span><span class="muted">${pct(g.p_open)}</span>` : ''}</div>
+     <h4>Line</h4><div class="kv"><span>${esc(g.away)}</span><span>${fmtML(ln.ml_away)}${mv(ln.ml_away_open, ln.ml_away)}</span><span>${esc(g.home)}</span><span>${fmtML(ln.ml_home)}${mv(ln.ml_home_open, ln.ml_home)}</span>
+     <span>Spread</span><span>${sp(ln.spread)}</span><span>Total</span><span>${ln.total ?? '—'}${ln.total_open != null && ln.total_open !== ln.total ? ` <span class="muted">(open ${ln.total_open})</span>` : ''}</span>
+     ${g.totals?.pred != null ? `<span>Total, model</span><span>${g.totals.pred.toFixed(1)}</span>` : ''}</div></div>
+    <div><h4>Context</h4><div class="kv"><span>Elo, ${esc(g.away)} / ${esc(g.home)}</span><span>${g.elo ? `${Math.round(g.elo[1])} / ${Math.round(g.elo[0])}` : '—'}</span><span>Rest days</span><span>${g.rest ? `${g.rest[1]} / ${g.rest[0]}` : '—'}</span>
+     <span>${esc(g.away)} travel</span><span>${g.travel_km_away != null ? Math.round(g.travel_km_away).toLocaleString() + ' km' : '—'}</span>
+     <span>Referees</span><span>${rf ? esc(rf.crew.slice(0, 3).map((n) => n.split(' ').pop()).join(', ')) : 'not posted'}</span></div>
+     <h4>Injury report</h4>${injH ? `<ul class="plain">${injH}</ul>` : '<p class="small">No rotation players listed.</p>'}
+     ${rwH ? `<h4>Might sit (rest predictor)</h4><ul class="plain">${rwH}</ul>` : ''}</div>
+    <div><h4>Rules</h4><ul class="plain" style="display:grid">${rules || '<li class="why">No price yet.</li>'}</ul>
+     ${books ? `<h4>Books (away / home · total)</h4><div class="kv">${books}</div>` : ''}</div>`;
 }
+const FEED_KINDS = [['all', 'All'], ['line', 'Lines'], ['injury', 'Injuries'], ['bet', 'Bets'], ['system', 'System']];
+const KIND_LABEL = {line:'Line', total:'Total', injury:'Injury', bet:'Bet', settle:'Result', system:'System'};
+function drawFeed() {
+  $('feed-filter').innerHTML = FEED_KINDS.map(([k, l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === feedKind}">${l}</button>`).join('');
+  const ev = (L.lab?.events || []).filter((e) => feedKind === 'all' || e.kind === feedKind || (feedKind === 'line' && e.kind === 'total') || (feedKind === 'bet' && e.kind === 'settle'));
+  $('feed-n').textContent = `last 72 hours · ${ev.length}`;
+  let lastDay = null;
+  $('feed').innerHTML = ev.length ? ev.slice(0, 120).map((e) => {
+    const d = new Date(e.ts), dlab = sameDay(d, Date.now()) ? 'Today' : d.toLocaleDateString([], {weekday:'short'});
+    const head = dlab !== lastDay ? `<li style="display:block;border:0;padding:8px 0 2px" class="small"><b>${dlab}</b></li>` : ''; lastDay = dlab;
+    const game = e.away ? `<span class="g">${esc(e.away)} @ ${esc(e.home)} · </span>` : e.team ? `<span class="g">${esc(e.team)} · </span>` : '';
+    return `${head}<li><time datetime="${esc(e.ts)}">${hm(e.ts)}</time><span class="kind ${e.kind}">${KIND_LABEL[e.kind] || e.kind}</span><span>${game}${esc(e.text)}</span></li>`;
+  }).join('') : '<li class="empty" style="display:block">Nothing in this category in the last 72 hours.</li>';
+}
+$('feed-filter').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; feedKind = b.dataset.k; drawFeed(); });
 
-// ---------------- Backtest
+// ============================================================ PORTFOLIO
+let clvMarket = 'ml';
+const flat = (b) => b.won == null ? null : b.won === 2 ? 0 : b.won === 1 ? dec(b.price) - 1 : -1;
+function drawPortfolio() {
+  const R = L?.paper?.rules || {}, led = L?.lab?.ledger || [];
+  const settledBy = (r) => led.filter((b) => b.rule === r && b.won != null);
+  $('score').innerHTML = `<thead><tr><th>Rule</th><th class="n">Open</th><th class="n">Settled</th><th class="n">W–L</th><th class="n">Flat units</th><th class="n">Return</th><th class="n">Avg CLV</th><th class="n">Beat close</th></tr></thead><tbody>` +
+    RULE_ORDER.filter((r) => R[r]).map((r) => {
+      const v = R[r], s = settledBy(r), u = s.reduce((a, b) => a + flat(b), 0), w = s.filter((b) => b.won === 1).length, l = s.filter((b) => b.won === 0).length, pu = s.filter((b) => b.won === 2).length;
+      const k = v.market === 'total' ? 1 : 100, unit = v.market === 'total' ? ' pts' : ' pts';
+      const clv = v.avg_clv == null ? '—' : `<span class="${v.avg_clv > 0 ? 'pos' : 'neg'}">${sgnN(v.avg_clv * k)}</span>${v.clv_se ? ` <span class="muted">±${(1.96 * v.clv_se * k).toFixed(2)}</span>` : ''}${unit}`;
+      return `<tr><td><span class="key" style="background:var(${RULE_COL[r]})"></span><b>${esc(RULE_SHORT[r])}</b><div class="small">${esc(v.label)}</div></td><td class="n">${v.open ?? 0}</td><td class="n">${v.settled ?? 0}</td><td class="n">${w}–${l}${pu ? `–${pu}` : ''}</td>
+       <td class="n ${u > 0 ? 'pos' : u < 0 ? 'neg' : ''}">${s.length ? sgnN(u) : '—'}</td><td class="n">${s.length ? sgn(u / s.length) : '—'}</td><td class="n">${clv}</td><td class="n">${v.beat_close == null ? '—' : pct(v.beat_close, 0)}</td></tr>`;
+    }).join('') + '</tbody>';
+  // cumulative units by rule, by game date
+  const dates = [...new Set(led.filter((b) => b.won != null).map((b) => b.date))].sort();
+  const ds = RULE_ORDER.map((r) => { let c = 0; const by = {}; settledBy(r).forEach((b) => { by[b.date] = (by[b.date] || 0) + flat(b); });
+    const data = dates.map((d) => (c += by[d] || 0, settledBy(r).some((b) => b.date <= d) ? +c.toFixed(2) : null));
+    return line(RULE_SHORT[r], data, color(RULE_COL[r]), {spanGaps:true, pointRadius:dates.length < 15 ? 3 : 0}); }).filter((d) => d.data.some((v) => v != null));
+  if (!dates.length) { $('units-legend').innerHTML = '<span>No settled bets yet. Results post after each game finishes.</span>'; if (charts['c-units']) charts['c-units'].destroy(); }
+  else {
+    const o = base({scales:axes('Units', {}, {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:6, callback(v) { return this.getLabelForValue(v).slice(5); }}}), layout:{padding:{right:86}}});
+    o.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${sgnN(x.parsed.y)} units`};
+    mk('c-units', {type:'line', data:{labels:dates, datasets:ds}, options:o, plugins:[endLabels]});
+    $('units-legend').innerHTML = legendHTML(ds.map((d) => [d.borderColor, d.label]));
+  }
+  // CLV per bet
+  $('clv-mkt').innerHTML = [['ml', 'Moneyline rules'], ['total', 'Totals rules']].map(([k, l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === clvMarket}">${l}</button>`).join('');
+  const rules = RULE_ORDER.filter((r) => (R[r]?.market || (r.startsWith('tot') ? 'total' : 'ml')) === clvMarket);
+  const sc = rules.map((r) => ({label:RULE_SHORT[r], data:settledBy(r).filter((b) => b.clv != null).map((b) => ({x:new Date(b.date + 'T12:00:00').getTime() + (Math.random() - .5) * 3e7, y:clvMarket === 'total' ? b.clv : b.clv * 100, b})),
+    backgroundColor:color(RULE_COL[r]), borderColor:color('--panel'), borderWidth:1.5, pointRadius:5, pointHoverRadius:7})).filter((d) => d.data.length);
+  const oc = base({interaction:{mode:'nearest', intersect:true}, scales:{x:{type:'linear', grid:{display:false}, border:{color:color('--axis')}, ticks:{color:color('--muted'), maxTicksLimit:6, callback:(v) => new Date(v).toLocaleDateString([], {month:'short', day:'numeric'})}},
+    y:{grid:{color:(c) => c.tick.value === 0 ? color('--axis') : color('--line')}, border:{display:false}, ticks:{color:color('--muted')}, title:{display:true, text:clvMarket === 'total' ? 'Points of total gained' : 'Points of win probability gained', color:color('--ink-2')}}}});
+  oc.plugins.tooltip.callbacks = {label:(x) => { const b = x.raw.b; return `${x.dataset.label}: ${b.away} @ ${b.home}, ${b.side === 'home' ? b.home : b.side === 'away' ? b.away : b.side + ' ' + b.line} ${fmtML(b.price)}, CLV ${sgnN(x.parsed.y)}`; }};
+  if (sc.length) mk('c-clv', {type:'scatter', data:{datasets:sc}, options:oc}); else if (charts['c-clv']) charts['c-clv'].destroy();
+  $('clv-legend').innerHTML = sc.length ? legendHTML(sc.map((d) => [d.backgroundColor, d.label])) + '<span>Above zero: our price beat the closing price.</span>' : '<span>No settled bets with a closing price yet.</span>';
+  // ledger
+  const sel = $('lg-rule'), keep = sel.value || 'all';
+  sel.innerHTML = '<option value="all">All rules</option>' + RULE_ORDER.map((r) => `<option value="${r}">${esc(RULE_SHORT[r])}</option>`).join(''); sel.value = keep;
+  drawLedger();
+}
+let ledgerN = 50;
+function drawLedger() {
+  const led = (L?.lab?.ledger || []).slice().reverse(), r = $('lg-rule').value || 'all', st = $('lg-status').value;
+  const rows = led.filter((b) => (r === 'all' || b.rule === r) && (st === 'all' || (st === 'open' ? b.won == null : b.won != null)));
+  const res = (b) => b.won == null ? '<span class="muted">Open</span>' : b.won === 2 ? 'Push' : b.won === 1 ? `<b class="pos">Won</b> ${sgnN(flat(b))}` : `<b class="neg">Lost</b> −1.00`;
+  const side = (b) => b.side === 'home' ? b.home : b.side === 'away' ? b.away : `${b.side} ${b.line}`;
+  const clv = (b) => b.clv == null ? '—' : `<span class="${b.clv > 0 ? 'pos' : b.clv < 0 ? 'neg' : ''}">${sgnN(b.rule.startsWith('tot') ? b.clv : b.clv * 100)}</span>`;
+  $('ledger').innerHTML = `<thead><tr><th>Placed</th><th>Game</th><th>Rule</th><th>Bet</th><th>Book</th><th class="n">Price</th><th class="n">EV</th><th class="n">Stake</th><th class="n">CLV</th><th>Result</th></tr></thead><tbody>` +
+    (rows.length ? rows.slice(0, ledgerN).map((b) => `<tr><td>${new Date(b.ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})}</td><td>${esc(b.away)} @ ${esc(b.home)}${b.score ? ` <span class="muted">${b.score[0]}–${b.score[1]}</span>` : ''}</td>
+     <td><span class="key" style="background:var(${RULE_COL[b.rule]})"></span>${esc(RULE_SHORT[b.rule] || b.rule)}</td><td>${esc(side(b))}</td><td>${esc(b.book === 'espn' ? 'DraftKings' : b.book)}</td><td class="n">${fmtML(b.price)}</td><td class="n">${sgn(b.ev)}</td><td class="n">${pct(b.stake, 2)}</td><td class="n">${clv(b)}</td><td>${res(b)}</td></tr>`).join('')
+     : '<tr><td colspan="10" class="empty">No bets match these filters.</td></tr>') + '</tbody>' +
+    (rows.length > ledgerN ? `<tfoot><tr><td colspan="10"><button type="button" class="chip" id="lg-more">Show ${Math.min(50, rows.length - ledgerN)} more of ${rows.length - ledgerN}</button></td></tr></tfoot>` : '');
+  $('lg-more')?.addEventListener('click', () => { ledgerN += 50; drawLedger(); });
+}
+['lg-rule', 'lg-status'].forEach((id) => $(id).addEventListener('input', () => { ledgerN = 50; drawLedger(); }));
+$('clv-mkt').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; clvMarket = b.dataset.k; drawPortfolio(); });
+
+// ============================================================ EXPERIMENTS
+let expId = (location.hash.split('/')[1]) || 'move';
+const pctP = (x) => x == null ? '—' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2) + ' pts';
+function EXPS() {
+  const mv = O?.move || {}, mb = Object.values(mv.bets || {})[1] || Object.values(mv.bets || {})[0] || {};
+  const tt = O?.totals || {}, tb = tt.bets?.['open | model 3+ pts off'] || {};
+  const H = O?.halves || {}, P = O?.props?.pts || {}, Rr = O?.rest || {}, F = O?.refs || {};
+  const C = D?.metrics?.comparisons?.ensemble;
+  const pr = (k) => L?.paper?.rules?.[k] || {};
+  const fwd = (ks) => { const s = ks.reduce((a, k) => a + (pr(k).settled || 0), 0); return `${s} settled live`; };
+  return [
+    {id:'move', title:'Line-move model', status:'live', q:'Can we predict which way the line moves before tip-off, and bet that side early?', m:pctP(mb.avg_clv * 100), ml:'avg CLV in backtest', n:`${num(mb.n)} test bets · ${fwd(['move'])}`},
+    {id:'early', title:'Early-line blend', status:'live', q:'Does model + opening price find value before the injury news lands?', m:pctP((O?.bets?.['reference book, open | EV>3%']?.avg_clv ?? 0) * 100), ml:'avg CLV at EV > 3%', n:`${num(O?.bets?.['reference book, open | EV>3%']?.n)} test bets · ${fwd(['open3', 'open5'])}`},
+    {id:'totals', title:'Early totals', status:'live', q:'Do over/under totals move toward a scoring model after they open?', m:pctP(tb.avg_clv_pts), ml:'avg CLV, 3+ pts off', n:`${num(tb.n)} test bets · ${fwd(['tot3', 'tot5'])}`},
+    {id:'halves', title:'First half and quarter', status:'promising', q:'Are some teams reliably fast or slow starters that a fixed-ratio line misses?', m:pct(H.h1?.vs_fixed_line?.['1.5+ pts']?.win_rate), ml:'win vs a fixed-ratio line', n:`${num(H.n_games)} games · needs real half lines`},
+    {id:'props', title:'Player props', status:'promising', q:'Can a minutes × rate model beat simple averages, especially when a teammate is out?', m:pct(P.disagree?.['3+']?.right_side_of_season_avg, 0), ml:'right side, 3+ pts off', n:`${num(P.n)} player-games · needs prop prices`},
+    {id:'closing', title:'Closing-line ensemble', status:'control', q:'Can five learners beat the closing moneyline?', m:C ? sgnN(C.mean, 5) : '—', ml:'Brier vs market', n:`${num(D?.metrics?.summary?.market?.n)} games · tie`},
+    {id:'rest', title:'Star-rest predictor', status:'noedge', q:'Can we predict who sits before the injury report, and does the market miss it?', m:Rr.brier ? Rr.brier.toFixed(3) : '—', ml:`Brier vs ${Rr.brier_old ? Rr.brier_old.toFixed(3) : '—'} naive`, n:'accurate, already priced'},
+    {id:'refs', title:'Referee crews', status:'noedge', q:'Do some crews push games over or under the closing total?', m:F.vs_close ? `p ${F.vs_close.p_value.toFixed(2)}` : '—', ml:'crew vs result', n:`${num(F.n_games)} games · retested weekly`},
+    {id:'favs', title:'Favorites and parlays', status:'noedge', q:'Is betting very likely outcomes, alone or stacked in parlays, profitable?', m:'−4.0%', ml:'85%+ favorites', n:'16,000 games · fee compounds'},
+  ];
+}
+const STATUS = {live:'Live test', promising:'Promising', noedge:'No edge', control:'Control'};
+async function drawExperiments() {
+  const E = EXPS();
+  $('nb-exp').textContent = E.filter((e) => e.status === 'live').length + ' live';
+  if (!E.some((e) => e.id === expId)) expId = 'move';
+  $('board').innerHTML = E.map((e) => `<button type="button" class="exp" data-id="${e.id}" aria-pressed="${e.id === expId}">
+    <span class="status ${e.status}">${STATUS[e.status]}</span><h3>${esc(e.title)}</h3><span class="q">${esc(e.q)}</span>
+    <span class="m">${e.m}<span>${esc(e.ml)}</span></span><span class="small">${esc(e.n)}</span></button>`).join('');
+  $('exp-detail').innerHTML = '<p class="small">Loading test data…</p>';
+  await loadExplore();
+  ({move:expMove, early:expEarly, totals:expTotals, halves:expHalves, props:expProps, closing:expClosing, rest:expRest, refs:expRefs, favs:expFavs})[expId]?.();
+}
+$('board').addEventListener('click', (e) => { const b = e.target.closest('.exp'); if (!b) return; expId = b.dataset.id; history.replaceState(null, '', `#experiments/${expId}`); drawExperiments(); });
+const slider = (id, lab, min, max, step, val, fmt) => `<label class="f" for="${id}">${lab}: <b id="${id}-v">${fmt(val)}</b><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
+const readout = (items) => items.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+const head = (title, p) => `<div class="panel-head"><div><h3>${title}</h3><p style="margin-top:4px">${p}</p></div></div>`;
+function boot(vals, nights, reps = 300) {   // 95% interval of the mean, resampling game nights
+  const by = {}; vals.forEach((v, i) => { (by[nights[i]] ||= []).push(v); }); const g = Object.values(by), n = g.length; if (n < 5) return null;
+  const out = []; for (let r = 0; r < reps; r++) { let s = 0, c = 0; for (let k = 0; k < n; k++) { const a = g[(Math.random() * n) | 0]; for (const v of a) { s += v; c++; } } out.push(s / c); }
+  out.sort((a, b) => a - b); return [out[Math.floor(reps * .025)], out[Math.floor(reps * .975)]];
+}
+function cumChart(id, dates, pnl, label, col) {
+  const by = {}; dates.forEach((d, i) => { const m = month(d); by[m] = (by[m] || 0) + pnl[i]; });
+  const ms = Object.keys(by).sort(); let c = 0; const data = ms.map((m) => +(c += by[m]).toFixed(2));
+  const o = base({scales:axes('Cumulative units', {}, {})}); o.plugins.tooltip.callbacks = {label:(x) => `${sgnN(x.parsed.y)} units`};
+  mk(id, {type:'line', data:{labels:ms, datasets:[line(label, data, color(col), {pointRadius:ms.length < 40 ? 2 : 0})]}, options:o});
+}
+function verdict(t) { return `<div class="verdict">${t}</div>`; }
+
+function expMove() {
+  const T = X?.move, m = O?.move || {};
+  if (!T) { $('exp-detail').innerHTML = head('Line-move model', 'Per-game test data is still being generated by this week\'s study run.') + betTable(m.bets, 'avg_clv', 100); return; }
+  $('exp-detail').innerHTML = head('Line-move model: bet the side the line is about to move toward', `Ridge regression predicts the move from open to close using what is known at the open. Walk-forward on ${num(m.n_games)} games: it explains ${((m.r2_vs_no_move || 0) * 100).toFixed(1)}% of line moves (correlation ${(m.corr || 0).toFixed(2)}). The live rule bets when the predicted move beats half the bookmaker's margin by 0.5 pts.`) +
+    `<div class="controls">${slider('mv-t', 'Predicted edge beyond half the margin', -1, 4, 0.25, 0.5, (v) => (+v).toFixed(2) + ' pts')}</div><div class="readout" id="mv-r"></div>
+     <div class="chart short"><canvas id="c-mv"></canvas></div>` + verdict('Live. The strongest skill signal in the lab: bets at the open beat the closing price far more often than chance. Returns are still inside the noise, so the forward test decides.');
+  const run = () => {
+    const t = +$('mv-t').value; $('mv-t-v').textContent = t.toFixed(2) + ' pts';
+    const k = T.edge.map((e) => e / 10 > t), idx = k.map((v, i) => v ? i : -1).filter((i) => i >= 0);
+    const clv = idx.map((i) => T.clv[i] / 10), pnl = idx.map((i) => T.won[i] ? T.dec[i] / 1000 - 1 : -1), dts = idx.map((i) => T.day[i]);
+    const n = idx.length, mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(a.length, 1), ci = boot(clv, dts);
+    $('mv-r').innerHTML = readout([[num(n), `bets (${pct(n / T.edge.length, 0)} of games)`], [pctP(mean(clv)), `avg CLV${ci ? `, CI ${ci[0].toFixed(2)} to ${ci[1].toFixed(2)}` : ''}`], [pct(mean(clv.map((v) => v > 0 ? 1 : 0)), 0), 'beat the close'], [pct(mean(idx.map((i) => T.won[i])), 1), 'won'], [sgn(mean(pnl)), 'flat return']]);
+    cumChart('c-mv', dts, pnl, 'Line-move bets', '--s1');
+  };
+  $('mv-t').addEventListener('input', run); run();
+}
+function betTable(B, key, k) {
+  const rows = Object.entries(B || {}).filter(([, v]) => v && v.n).map(([lab, v]) => `<tr><td>${esc(lab.replace(' | ', ', '))}</td><td class="n">${num(v.n)}</td><td class="n">${v.win_rate != null ? pct(v.win_rate, 1) : '—'}</td><td class="n">${sgn(v.roi)}</td><td class="n">${v.roi_ci ? `${sgn(v.roi_ci[0])} to ${sgn(v.roi_ci[1])}` : '—'}</td><td class="n">${v[key] == null ? '—' : pctP(v[key] * k)}</td><td class="n">${v.clv_positive_share == null ? '—' : pct(v.clv_positive_share, 0)}</td></tr>`).join('');
+  return rows ? `<div class="tbl"><table class="t"><thead><tr><th>Rule</th><th class="n">Bets</th><th class="n">Won</th><th class="n">Return</th><th class="n">95% CI</th><th class="n">CLV</th><th class="n">Beat close</th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+}
+function expEarly() {
+  const b = O?.brier || {}, lm = O?.line_move || {}, c = O?.brier_blend_minus_open || {};
+  $('exp-detail').innerHTML = head('Early-line blend: model + opening price', `${num(O?.n_games)} games from ${esc(O?.from)} to ${esc(O?.to)}. The model may use only what is known when the line opens.`) +
+    `<div class="readout">${readout([[`${(b.open || 0).toFixed(4)} → ${(b.close || 0).toFixed(4)}`, 'Brier, open → close'], [sgnN(c.mean, 5), 'blend minus open (a tie)'], [pct(lm.toward_model_share, 0), `of big disagreements, the line moved toward the model`], [lm.slope?.toFixed(2) ?? '—', `move slope, p ${lm.p_value < 0.001 ? '< 0.001' : lm.p_value?.toFixed(3)}`]])}</div>` +
+    betTable(O?.bets, 'avg_clv', 100) + verdict('Live, rules open3 and open5. The same model bet at the closing price loses about 9%: any edge exists only before the market catches up.');
+}
+function expTotals() {
+  const T = X?.totals, t = O?.totals || {};
+  if (!T) { $('exp-detail').innerHTML = head('Early totals', 'Per-game test data is still being generated.') + betTable(t.bets, 'avg_clv_pts', 1); return; }
+  $('exp-detail').innerHTML = head('Early totals: bet the over or under at the opening total', `${num(t.n_games)} games. Average miss: opening total ${t.mae_open?.toFixed(2)}, closing ${t.mae_close?.toFixed(2)}, model ${t.mae_model?.toFixed(2)}. The model alone is worse than the line, but the line moves toward it.`) +
+    `<div class="controls">${slider('tt-t', 'Model minus opening total, at least', 1, 10, 0.5, 3, (v) => (+v).toFixed(1) + ' pts')}</div><div class="readout" id="tt-r"></div><div class="chart short"><canvas id="c-tt"></canvas></div>` +
+    verdict(`Live, rules tot3 and tot5. Break-even at −110 is ${pct(t.breakeven, 1)}. Larger gaps gain more points by the close, but returns sit near break-even.`);
+  const run = () => {
+    const e = +$('tt-t').value; $('tt-t-v').textContent = e.toFixed(1) + ' pts';
+    const idx = [], pnl = [], clv = [], won = [], dts = [];
+    T.gap.forEach((g, i) => { if (Math.abs(g) / 10 < e) return; const side = Math.sign(g), r = T.res[i] * side;
+      const d = (side > 0 ? T.po[i] : T.pu[i]) / 1000; idx.push(i); dts.push(T.day[i]); clv.push(T.move[i] * side / 10);
+      if (r === 0) { pnl.push(0); } else { pnl.push(r > 0 ? d - 1 : -1); won.push(r > 0 ? 1 : 0); } });
+    const mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(a.length, 1), ci = boot(clv, dts);
+    $('tt-r').innerHTML = readout([[num(idx.length), 'bets'], [pct(mean(won), 1), 'won (excl. pushes)'], [sgn(mean(pnl)), 'flat return'], [sgnN(mean(clv)) + ' pts', `avg CLV${ci ? `, CI ${ci[0].toFixed(2)} to ${ci[1].toFixed(2)}` : ''}`], [pct(mean(clv.map((v) => v > 0 ? 1 : 0)), 0), 'beat the close']]);
+    cumChart('c-tt', dts, pnl, 'Totals bets', '--s4');
+  };
+  $('tt-t').addEventListener('input', run); run();
+}
+function expHalves() {
+  const H = O?.halves || {}, T = X?.halves;
+  $('exp-detail').innerHTML = head('First half and first quarter: team start speed', `${num(H.n_games)} games with quarter scores since ${esc(H.from)}. Baseline line = the league's share of the full-game closing total (first half ${pct(H.h1?.ratio_last, 1)}, first quarter ${pct(H.q1?.ratio_last, 1)}). The model adds each team's start-speed tendency from earlier games. Start speed persists within a season (correlation ${H.persistence_corr?.toFixed(2)}).`) +
+    (T ? `<div class="controls"><label class="f" style="max-width:220px">Market<select id="hv-m"><option value="h1">First half</option><option value="q1">First quarter</option></select></label>${slider('hv-t', 'Model minus line, at least', 0.5, 4, 0.5, 1.5, (v) => (+v).toFixed(1) + ' pts')}</div><div class="readout" id="hv-r"></div><div class="chart short"><canvas id="c-hv"></canvas></div>` : '<p class="small">Per-game test data is still being generated.</p>') +
+    verdict('Promising, unproven. These results assume the book sets half lines with a fixed share of the total. Books that adjust for teams would erase part or all of it. Real first-half prices are needed to know.');
+  if (!T) return;
+  const run = () => {
+    const mk_ = $('hv-m').value, e = +$('hv-t').value, S = T[mk_]; $('hv-t-v').textContent = e.toFixed(1) + ' pts'; if (!S) return;
+    const pnl = [], won = [], dts = [];
+    S.gap.forEach((g, i) => { if (Math.abs(g) / 10 < e) return; const r = S.res[i] * Math.sign(g); dts.push(S.day[i]); if (r === 0) pnl.push(0); else { pnl.push(r > 0 ? 100 / 110 : -1); won.push(r > 0 ? 1 : 0); } });
+    const mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(a.length, 1), ci = boot(pnl, dts);
+    $('hv-r').innerHTML = readout([[num(dts.length), 'bets'], [pct(mean(won), 1), 'won vs fixed-ratio line'], [sgn(mean(pnl)), `return at −110${ci ? `, CI ${sgn(ci[0])} to ${sgn(ci[1])}` : ''}`], [H[mk_] ? `${H[mk_].mae_fixed.toFixed(2)} → ${H[mk_].mae_team.toFixed(2)}` : '—', 'avg miss, fixed → model']]);
+    cumChart('c-hv', dts, pnl, 'Half/quarter bets', '--s3');
+  };
+  ['hv-m', 'hv-t'].forEach((id) => $(id).addEventListener('input', run)); run();
+}
+function expProps() {
+  const P = O?.props || {}, C = X?.props || {}, NM = {pts:'Points', reb:'Rebounds', ast:'Assists', fg3m:'Threes'};
+  const rows = Object.entries(P).filter(([, r]) => r && r.mae).map(([k, r]) => `<tr><td>${NM[k] || k}</td><td class="n">${r.mae['season average'].toFixed(2)}</td><td class="n">${r.mae['last 10 games'].toFixed(2)}</td><td class="n"><b>${r.mae.model.toFixed(2)}</b></td><td class="n">${sgnN(r.teammate_newly_out?.bias?.['season average'])} → ${sgnN(r.teammate_newly_out?.bias?.model)}</td></tr>`).join('');
+  $('exp-detail').innerHTML = head('Player props: projections vs simple averages', `LightGBM per stat, refit each season on earlier seasons (${num(P.pts?.n)} rotation player-games). Inputs: minutes and per-minute rates, opponent allowances, the game's total and spread, rest, and who is out tonight.`) +
+    `<div class="tbl"><table class="t"><thead><tr><th>Stat</th><th class="n">Avg miss, season avg</th><th class="n">Last 10</th><th class="n">Model</th><th class="n">Bias when a teammate is newly out</th></tr></thead><tbody>${rows}</tbody></table></div>` +
+    (Object.keys(C).length ? `<div class="controls" style="margin-top:14px"><label class="f" style="max-width:200px">Stat<select id="pp-s">${Object.keys(C).filter((k) => C[k]).map((k) => `<option value="${k}">${NM[k] || k}</option>`).join('')}</select></label>${slider('pp-t', 'Model vs season average, at least', 0, 6, 0.5, 3, (v) => (+v).toFixed(2))}</div><div class="readout" id="pp-r"></div><div class="chart short"><canvas id="c-pp"></canvas></div>` : '') +
+    verdict('Promising, unproven. "Right side" assumes a line at the season average; real prop lines are smarter, so this is a ceiling. Needs real prop prices to test.');
+  if (!Object.keys(C).length) return;
+  const run = () => {
+    const s = $('pp-s').value, cur = C[s] || []; const mxT = cur.length ? cur[cur.length - 1][0] : 6;
+    $('pp-t').max = mxT; $('pp-t').step = s === 'pts' ? 0.5 : 0.25; if (+$('pp-t').value > mxT) $('pp-t').value = mxT;
+    const t = +$('pp-t').value; $('pp-t-v').textContent = t.toFixed(2);
+    const row = cur.filter((r) => r[0] <= t + 1e-9).pop() || cur[0];
+    $('pp-r').innerHTML = row ? readout([[num(row[1]), 'player-games'], [pct(row[2], 1), 'on the model\'s side of a season-average line'], [pct(row[3], 1), 'model closer than the average']]) : '';
+    const o = base({scales:axes('Share', {min:0.5, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}}, {title:{display:true, text:'Disagreement at least', color:color('--ink-2')}})});
+    o.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${pct(x.parsed.y, 1)} (${num(cur[x.dataIndex][1])} games)`};
+    mk('c-pp', {type:'line', data:{labels:cur.map((r) => r[0]), datasets:[line('Right side', cur.map((r) => r[2]), color('--s1'), {pointRadius:3}), line('Model closer', cur.map((r) => r[3]), color('--s3'), {pointRadius:3})]}, options:{...o, layout:{padding:{right:80}}}, plugins:[endLabels]});
+  };
+  ['pp-s', 'pp-t'].forEach((id) => $(id).addEventListener('input', run)); run();
+}
+// closing-line ensemble: the full backtest lab with your own betting rules
 let btKey = 'pe';
+function expClosing() {
+  if (!D) { $('exp-detail').innerHTML = '<p class="small">Backtest data not loaded.</p>'; return; }
+  const S = D.metrics.summary, C = D.metrics.comparisons, E = D.metrics.encompassing.ensemble.find((r) => r.name === 'model_minus_market');
+  const SE = D.seasons, sOpts = SE.map((s, i) => `<option value="${i}">${s}</option>`).join('');
+  $('exp-detail').innerHTML = head('Closing-line ensemble: replay twelve seasons with your own rules', `Every probability was made before the game by models refit every two weeks on earlier games only. Across ${num(S.market.n)} games the ensemble ties the market (Brier difference ${sgnN(C.ensemble.mean, 5)}; information beyond the price p = ${E.p_value.toFixed(2)}).`) +
+    `<div class="chips" id="bt-model" style="margin-bottom:10px">${[['pe', 'Ensemble'], ['pg', 'Market + trees'], ['pr', 'Market + regression'], ['ps', 'Stats only'], ['p1', 'October model']].map(([k, l]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${k === btKey}">${l}</button>`).join('')}</div>
+     <div class="controls">${slider('bt-edge', 'Minimum expected value', 0, 15, 0.5, 2, (v) => (+v).toFixed(1) + '%')}${slider('bt-kelly', 'Kelly fraction', 0.05, 1, 0.05, 0.25, (v) => (+v).toFixed(2) + '×')}${slider('bt-cap', 'Max stake', 0.5, 10, 0.5, 2, (v) => (+v).toFixed(1) + '%')}
+      <label class="f" style="min-width:110px;flex:0">From<select id="bt-from">${sOpts}</select></label><label class="f" style="min-width:110px;flex:0">To<select id="bt-to">${sOpts}</select></label></div>
+     <div class="readout" id="bt-r"></div><div class="two"><div class="chart short"><canvas id="c-flat"></canvas></div><div class="chart short"><canvas id="c-kelly"></canvas></div></div>` +
+    verdict('Control. At the closing line the market already holds nearly everything public data knows. This is the benchmark every other experiment is measured against.');
+  $('bt-to').value = SE.length - 1;
+  $('bt-model').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; btKey = b.dataset.k; $('bt-model').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); runBT(); });
+  ['bt-edge', 'bt-kelly', 'bt-cap', 'bt-from', 'bt-to'].forEach((id) => $(id).addEventListener('input', runBT));
+  runBT();
+}
 function backtest(key, minEdge, kMult, cap, s0, s1) {
   const G = D.games, p = G[key], N = G.d.length;
-  let bank = 1, peak = 1, maxDD = 0, units = 0, vig = 0, nb = 0, wins = 0, nGames = 0, cur = -1, day = [];
-  const labels = [], flat = [], vigL = [], kelly = [];
-  const close = () => { if (cur < 0 || !day.length) return; let pnl = 0; for (const b of day) { const st = b.f * bank; pnl += b.won ? st * (b.d - 1) : -st; } bank += pnl; peak = Math.max(peak, bank); maxDD = Math.max(maxDD, 1 - bank / peak); labels.push(D.dates[cur]); flat.push(units); vigL.push(vig); kelly.push(bank); day = []; };
+  let bank = 1, peak = 1, maxDD = 0, units = 0, nb = 0, wins = 0, nGames = 0, cur = -1, day = [];
+  const labels = [], flatL = [], kelly = [];
+  const close = () => { if (cur < 0 || !day.length) return; let pnl = 0; for (const b of day) { const st = b.f * bank; pnl += b.won ? st * (b.d - 1) : -st; } bank += pnl; peak = Math.max(peak, bank); maxDD = Math.max(maxDD, 1 - bank / peak); labels.push(D.dates[cur]); flatL.push(units); kelly.push(bank); day = []; };
   for (let i = 0; i < N; i++) {
     if (G.s[i] < s0 || G.s[i] > s1 || p[i] == null || G.mlh[i] == null || G.mla[i] == null) continue;
-    nGames++;
-    if (G.d[i] !== cur) { close(); cur = G.d[i]; }
-    const dh = dec(G.mlh[i]), da = dec(G.mla[i]), ph = p[i], evH = ph * dh - 1, evA = (1 - ph) * da - 1;
-    const home = evH >= evA, ev = home ? evH : evA;
+    nGames++; if (G.d[i] !== cur) { close(); cur = G.d[i]; }
+    const dh = dec(G.mlh[i]), da = dec(G.mla[i]), ph = p[i], evH = ph * dh - 1, evA = (1 - ph) * da - 1, home = evH >= evA, ev = home ? evH : evA;
     if (!(ev > minEdge)) continue;
     const pp = home ? ph : 1 - ph, d = home ? dh : da, won = home ? G.hp[i] > G.ap[i] : G.hp[i] < G.ap[i];
     const b = d - 1, f = Math.min(kMult * Math.max((pp * b - (1 - pp)) / b, 0), cap);
-    nb++; if (won) wins++; units += won ? d - 1 : -1; vig += 1 / (impl(G.mlh[i]) + impl(G.mla[i])) - 1;
-    day.push({f, d, won});
+    nb++; if (won) wins++; units += won ? d - 1 : -1; day.push({f, d, won});
   }
   close();
-  return {nb, wins, units, roi: nb ? units / nb : 0, bank, maxDD, labels, flat, vigL, kelly, nGames};
+  return {nb, wins, units, roi:nb ? units / nb : 0, bank, maxDD, labels, flat:flatL, kelly, nGames};
 }
-function runBacktest() {
+function runBT() {
   const edge = +$('bt-edge').value / 100, km = +$('bt-kelly').value, cap = +$('bt-cap').value / 100;
   let s0 = +$('bt-from').value, s1 = +$('bt-to').value; if (s1 < s0) { s1 = s0; $('bt-to').value = s0; }
-  $('bt-edge-v').textContent = pct(edge); $('bt-kelly-v').textContent = km.toFixed(2) + '×'; $('bt-cap-v').textContent = pct(cap);
+  $('bt-edge-v').textContent = (edge * 100).toFixed(1) + '%'; $('bt-kelly-v').textContent = km.toFixed(2) + '×'; $('bt-cap-v').textContent = (cap * 100).toFixed(1) + '%';
   const r = backtest(btKey, edge, km, cap, s0, s1), cls = (x) => x >= 0 ? 'pos' : 'neg';
-  $('bt-strip').innerHTML = [['Bets placed', r.nb.toLocaleString(), `${pct(r.nb / Math.max(1, r.nGames), 0)} of games`], ['Win rate', r.nb ? pct(r.wins / r.nb) : '—', 'of bets placed'],
-    ['Return per $1', r.nb ? `<span class="${cls(r.roi)}">${sgn(r.roi)}</span>` : '—', 'flat stakes'], ['Final bankroll', r.nb ? `<span class="${cls(r.bank - 1)}">${r.bank < 0.01 ? r.bank.toPrecision(2) : r.bank.toFixed(2)}×</span>` : '—', 'Kelly sizing'],
-    ['Worst drawdown', r.nb ? pct(r.maxDD, 0) : '—', 'peak to trough']].map(([l, v, s]) => `<div><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join('');
-  const k = {pe:'ensemble', pg:'mkt_gbm', pr:'mkt_lr', ps:'stats_lr', p1:'v1'}[btKey], c = color(COL[k]);
-  const xt = {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:6, callback(v) { return this.getLabelForValue(v).slice(0, 7); }}};
-  const o1 = base({scales:axes('Units won', {}, xt)}); o1.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${x.parsed.y >= 0 ? '+' : ''}${x.parsed.y.toFixed(1)} units`};
-  mk('c-flat', {type:'line', data:{labels:r.labels, datasets:[line(NAMES[k], r.flat, c), line('Vig alone', r.vigL, color('--axis'))]}, options:o1});
-  const o2 = base({scales:axes('Bankroll (×)', {type:'logarithmic', ticks:{color:color('--muted'), callback:(v) => { const l = Math.log10(v); return Math.abs(l - Math.round(l)) < 1e-9 ? +v.toPrecision(1) + '×' : ''; }}}, xt)});
-  o2.plugins.tooltip.callbacks = {label:(x) => `Bankroll: ${x.parsed.y.toFixed(3)}×`};
-  mk('c-kelly', {type:'line', data:{labels:r.labels, datasets:[line(NAMES[k], r.kelly, c)]}, options:o2});
+  $('bt-r').innerHTML = readout([[num(r.nb), `bets (${pct(r.nb / Math.max(1, r.nGames), 0)} of games)`], [r.nb ? pct(r.wins / r.nb) : '—', 'won'], [r.nb ? `<span class="${cls(r.roi)}">${sgn(r.roi)}</span>` : '—', 'flat return'],
+    [r.nb ? `<span class="${cls(r.bank - 1)}">${r.bank < 0.01 ? r.bank.toPrecision(2) : r.bank.toFixed(2)}×</span>` : '—', 'final bankroll, Kelly'], [r.nb ? pct(r.maxDD, 0) : '—', 'worst drawdown']]);
+  const xt = {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:5, callback(v) { return this.getLabelForValue(v).slice(0, 4); }}};
+  const o1 = base({scales:axes('Flat units', {}, xt)}); o1.plugins.tooltip.callbacks = {label:(x) => `${sgnN(x.parsed.y, 1)} units`};
+  mk('c-flat', {type:'line', data:{labels:r.labels, datasets:[line('Flat units', r.flat, color('--s1'))]}, options:o1});
+  const o2 = base({scales:axes('Bankroll (×), log scale', {type:'logarithmic', ticks:{color:color('--muted'), callback:(v) => { const l = Math.log10(v); return Math.abs(l - Math.round(l)) < 1e-9 ? +v.toPrecision(1) + '×' : ''; }}}, xt)});
+  o2.plugins.tooltip.callbacks = {label:(x) => `Bankroll ${x.parsed.y.toFixed(3)}×`};
+  mk('c-kelly', {type:'line', data:{labels:r.labels, datasets:[line('Kelly bankroll', r.kelly, color('--s3'))]}, options:o2});
+}
+function expRest() {
+  const r = O?.rest || {}, seg = (x) => x ? `${pct(x.actual_sit, 1)} sat, ${pct(x.predicted_sit, 1)} predicted` : '—';
+  $('exp-detail').innerHTML = head('Star-rest predictor: who sits before the injury report?', `LightGBM on every rotation player-game since 2010, refit each season: back-to-backs, minutes load, recent absences, a player's own rest history, years in the league, late-season standings. Tested on ${num(r.n)} player-games.`) +
+    `<div class="readout">${readout([[r.brier?.toFixed(3) ?? '—', 'Brier, predictor'], [r.brier_old?.toFixed(3) ?? '—', 'Brier, "last game\'s players play"'], [r.auc_who_sits?.toFixed(2) ?? '—', 'AUC, ranking who sits'], [`${((r.move_r2_without || 0) * 100).toFixed(1)}% → ${((r.move_r2_with || 0) * 100).toFixed(1)}%`, 'line-move R², without → with']])}</div>
+     <div class="kv" style="max-width:560px"><span>Played last game, all rotation players</span><span>${seg(r.played_last_sits)}</span><span>Stars</span><span>${seg(r.stars)}</span><span>Stars on the 2nd night of a back-to-back</span><span>${seg(r.stars_b2b)}</span></div>` +
+    verdict('No edge. Accurate, but books already price predictable rest when they open the line. Its sit risks are shown on the Desk game cards as information.');
+}
+function expRefs() {
+  const f = O?.refs || {}, p = (x) => x ? `slope ${x.slope.toFixed(2)}, p ${x.p_value < 0.001 ? '< 0.001' : x.p_value.toFixed(2)}` : '—', tb = f.top_vs_bottom_fifth || {};
+  $('exp-detail').innerHTML = head('Referee crews', `${num(f.n_games)} games and ${f.n_refs ?? '—'} officials since 2023-24. Each official's average result against the closing line, from earlier games only and shrunk hard toward zero. Crews are announced the morning of the game.`) +
+    `<div class="kv" style="max-width:620px"><span>Crew effect vs final total, beyond the close</span><span>${p(f.vs_close)}</span><span>Total moves toward the crew, open → close</span><span>${p(f.market_move)}</span><span>Crew home effect vs margin beyond the spread</span><span>${p(f.home_margin)}</span><span>Highest-scoring fifth of crews vs lowest, over the close</span><span>${pct(tb.over_close_rate_top, 1)} vs ${pct(tb.over_close_rate_bottom, 1)}</span></div>` +
+    verdict('No edge yet. Crews differ by under half a point once luck is removed, and nothing is statistically significant. Crews are collected every day and this test reruns weekly.');
+}
+function expFavs() {
+  const rows = [['Favorites 85%+ at the close', '89%', '−4.0%'], ['2-leg parlay, 70%+ favorites', '64%', '−7.8%'], ['3-leg parlay, 70%+ favorites', '51%', '−10.3%'], ['4-leg parlay, 70%+ favorites', '43%', '−10.7%'], ['Random 3-leg parlay', '13%', '−10.2%']];
+  $('exp-detail').innerHTML = head('Favorites and parlays', 'Closing lines, 2013 to 2026, about 16,000 games. Every probability bucket of favorites was tested, and parlays of same-night legs.') +
+    `<div class="tbl"><table class="t"><thead><tr><th>Strategy</th><th class="n">Won</th><th class="n">Return</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n neg">${r[2]}</td></tr>`).join('')}</tbody></table></div>` +
+    verdict('No edge. A 90% favorite is priced at about 90% plus the bookmaker\'s cut, so winning often still loses money. Each parlay leg adds another cut, so losses grow with the number of legs.');
 }
 
-// ---------------- Accuracy, weights, games
-function drawAccuracy() {
-  const bs = M().by_season, lab = bs.map((r) => r.season), ser = ['market', 'ensemble', 'stats_lr', 'v1'];
-  const ob = base({scales:axes('Brier score', {ticks:{color:color('--muted'), callback:(v) => v.toFixed(3)}})}); ob.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${x.parsed.y.toFixed(4)}`};
-  mk('c-brier', {type:'line', data:{labels:lab, datasets:ser.map((k) => line(NAMES[k], bs.map((r) => r[k + '_brier']), color(COL[k]), {pointRadius:3}))}, options:ob});
-  $('brier-legend').innerHTML = legendHTML(ser.map((k) => [k, NAMES[k]]));
-  const cal = M().calibration, cs = ['market', 'ensemble', 'stats_lr', 'v1'];
-  const oc = base({interaction:{mode:'nearest', intersect:false}, scales:axes('Actual home win rate', {min:0, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}}, {type:'linear', min:0, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}, title:{display:true, text:'Predicted home win chance', color:color('--ink-2')}})});
-  oc.plugins.tooltip.filter = (x) => x.datasetIndex > 0; oc.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: said ${pct(x.raw.x, 0)}, happened ${pct(x.raw.y, 0)} (${x.raw.n} games)`};
-  mk('c-cal', {type:'line', data:{datasets:[{label:'Perfect', data:[{x:0, y:0}, {x:1, y:1}], borderColor:color('--axis'), borderWidth:1, pointRadius:0}, ...cs.map((k) => line(NAMES[k], cal[k].map((c) => ({x:c.pred, y:c.actual, n:c.n})), color(COL[k]), {pointRadius:4, pointBorderColor:color('--panel'), pointBorderWidth:2}))]}, options:oc});
-  $('cal-legend').innerHTML = legendHTML(cs.map((k) => [k, NAMES[k]]));
-  const oh = base({scales:axes(null, {ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}})}); oh.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${pct(x.parsed.y)}`};
-  mk('c-home', {type:'line', data:{labels:lab, datasets:[line('Actual home win rate', bs.map((r) => r.home_win_rate), color('--ink-2'), {pointRadius:4}), line('Ensemble average', bs.map((r) => r.ensemble_home_prob), color('--model')), line('Market average', bs.map((r) => r.market_home_prob), color('--market')), line('October model average', bs.map((r) => r.v1_home_prob), color('--v1'))]}, options:oh});
-  $('home-legend').innerHTML = legendHTML([['--ink-2', 'Actual'], ['ensemble', 'Ensemble'], ['market', 'Market'], ['v1', 'October model']]);
-  const W = M().weights, wk = ['market', 'mkt_gbm', 'mkt_lr', 'stats_lr', 'stats_gbm'];
-  const ow = base({scales:axes('Weight', {min:0, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}}, {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:8, callback(v) { return this.getLabelForValue(v).slice(0, 4); }}})});
+// ============================================================ MODELS
+function drawModels() {
+  if (!D) return;
+  const M = D.metrics, S = M.summary, C = M.comparisons;
+  $('model-gauges').innerHTML = [[S.market.brier.toFixed(4), 'Market Brier', 'closing line, vig removed'], [S.ensemble.brier.toFixed(4), 'Ensemble Brier', `${sgnN(C.ensemble.mean, 5)} vs market`], [S.stats_lr.brier.toFixed(4), 'Stats-only Brier', 'no price used'], [L?.trained ? ago(L.trained) : '—', 'Last retrain', L?.lab?.pipeline?.last_retrain ? new Date(L.lab.pipeline.last_retrain).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : ''], [num(S.market.n), 'Test games', '2013-14 to 2025-26']]
+    .map(([v, l, s]) => `<div class="gauge"><div class="v">${v}</div><div class="l">${l}</div><div class="s">${s}</div></div>`).join('');
+  const w = L?.weights || {}, wm = Math.max(...Object.values(w), 0.01);
+  $('wnow').innerHTML = Object.keys(w).length ? `<div style="display:grid;gap:8px">${Object.entries(w).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div style="display:grid;grid-template-columns:170px 1fr 44px;gap:10px;align-items:center;font-size:13.5px"><span><span class="key" style="background:var(${MODEL[k]?.[1] || '--muted'})"></span>${esc(MODEL[k]?.[0] || k)}</span><span style="height:8px;border-radius:4px;background:var(--line);position:relative"><i style="position:absolute;inset:0 auto 0 0;width:${v / wm * 100}%;border-radius:4px;background:var(${MODEL[k]?.[1] || '--muted'})"></i></span><span style="text-align:right">${pct(v, 0)}</span></div>`).join('')}</div>` : '<p class="small">Weights appear once the live file loads.</p>';
+  const W = M.weights, wk = ['market', 'mkt_gbm', 'mkt_lr', 'stats_lr', 'stats_gbm'];
+  const ow = base({scales:axes('Weight', {min:0, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}}, {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:6, callback(v) { return this.getLabelForValue(v).slice(0, 4); }}})});
   ow.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${pct(x.parsed.y, 0)}`};
-  const wcol = {market:color('--market'), mkt_gbm:color('--alt'), mkt_lr:color('--ink-2'), stats_lr:color('--stats'), stats_gbm:color('--muted')};
-  mk('c-w', {type:'line', data:{labels:W.dates, datasets:wk.map((k) => line(NAMES[k], W[k], wcol[k]))}, options:ow});
-  $('w-legend').innerHTML = wk.map((k) => `<span><span class="key" style="background:${wcol[k]}"></span>${NAMES[k]}</span>`).join('');
+  mk('c-w', {type:'line', data:{labels:W.dates, datasets:wk.map((k) => line(MODEL[k][0], W[k], color(MODEL[k][1])))}, options:ow});
+  $('w-legend').innerHTML = legendHTML(wk.map((k) => [MODEL[k][1], MODEL[k][0]]));
+  const bs = M.by_season, ser = ['market', 'ensemble', 'stats_lr', 'v1'];
+  const ob = base({scales:axes('Brier', {ticks:{color:color('--muted'), callback:(v) => v.toFixed(3)}}, {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:6, callback(v) { return this.getLabelForValue(v).slice(0, 4); }}})});
+  ob.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: ${x.parsed.y.toFixed(4)}`};
+  mk('c-brier', {type:'line', data:{labels:bs.map((r) => r.season), datasets:ser.map((k) => line(MODEL[k][0], bs.map((r) => r[k + '_brier']), color(MODEL[k][1]), {pointRadius:3}))}, options:ob});
+  $('brier-legend').innerHTML = legendHTML(ser.map((k) => [MODEL[k][1], MODEL[k][0]]));
+  const cal = M.calibration;
+  const oc = base({interaction:{mode:'nearest', intersect:false}, scales:axes('Actual', {min:0, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}}, {type:'linear', min:0, max:1, ticks:{color:color('--muted'), callback:(v) => pct(v, 0)}, title:{display:true, text:'Predicted home win chance', color:color('--ink-2')}})});
+  oc.plugins.tooltip.filter = (x) => x.datasetIndex > 0; oc.plugins.tooltip.callbacks = {label:(x) => `${x.dataset.label}: said ${pct(x.raw.x, 0)}, happened ${pct(x.raw.y, 0)} (${x.raw.n} games)`};
+  mk('c-cal', {type:'line', data:{datasets:[{label:'Perfect', data:[{x:0, y:0}, {x:1, y:1}], borderColor:color('--axis'), borderWidth:1, pointRadius:0}, ...ser.map((k) => line(MODEL[k][0], cal[k].map((c) => ({x:c.pred, y:c.actual, n:c.n})), color(MODEL[k][1]), {pointRadius:4, pointBorderColor:color('--panel'), pointBorderWidth:2}))]}, options:oc});
+  $('cal-legend').innerHTML = legendHTML(ser.map((k) => [MODEL[k][1], MODEL[k][0]]));
+  const imp = Object.entries(M.importance).slice(0, 10), im = imp[0][1];
+  const FL = {elo_logit:'Elo win chance', elo_diff:'Elo gap', d_str_pm:'Lineup strength (+/−)', d_str_gmsc:'Lineup strength (box)', d_miss_min:'Missing minutes', d_loss_gmsc:'Lost lineup quality', league_hca:'League home edge', d_delta_gmsc:'Lineup vs recent', star_out_home:'Home star out', star_out_away:'Away star out', season_frac:'Point in season', travel_km_away:'Away travel', form_diff:'Recent form', rest_diff:'Rest gap', tz_shift_away:'Time-zone shift'};
+  $('imp').innerHTML = `<div style="display:grid;gap:7px">${imp.map(([k, v]) => `<div style="display:grid;grid-template-columns:170px 1fr 48px;gap:10px;align-items:center;font-size:13.5px"><span>${FL[k] || esc(k)}</span><span style="height:8px;border-radius:4px;background:var(--line);position:relative"><i style="position:absolute;inset:0 auto 0 0;width:${v / im * 100}%;border-radius:4px;background:var(--signal)"></i></span><span style="text-align:right">${(v * 100).toFixed(1)}%</span></div>`).join('')}</div>`;
+  const order = ['market', 'ensemble', 'mkt_gbm', 'mkt_lr', 'stats_lr', 'stats_gbm', 'v1'];
+  $('t-summary').innerHTML = `<thead><tr><th>Forecast</th><th class="n">Brier</th><th class="n">Log loss</th><th class="n">Picked winner</th></tr></thead><tbody>` + order.map((k) => `<tr><td><span class="key" style="background:var(${MODEL[k][1]})"></span>${MODEL[k][0]}</td><td class="n">${S[k].brier.toFixed(4)}</td><td class="n">${S[k].log_loss.toFixed(4)}</td><td class="n">${pct(S[k].accuracy)}</td></tr>`).join('') + '</tbody>';
+  const SE = D.seasons;
+  if (!$('g-season').options.length) {
+    $('g-season').innerHTML = SE.map((s, i) => `<option value="${i}">${s}</option>`).join(''); $('g-season').value = Math.max(0, SE.indexOf('2023-24'));
+    $('g-team').innerHTML = D.teams.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join(''); $('g-team').value = D.teams.findIndex((t) => t.abbr === 'DEN');
+    ['g-season', 'g-team'].forEach((id) => $(id).addEventListener('input', drawTeam));
+  }
+  drawTeam();
 }
-function drawGames() {
+function drawTeam() {
   const G = D.games, si = +$('g-season').value, ti = +$('g-team').value, rows = [];
   for (let i = 0; i < G.d.length; i++) {
     if (G.s[i] !== si || (G.h[i] !== ti && G.a[i] !== ti)) continue;
     const h = G.h[i] === ti, tp = h ? G.hp[i] : G.ap[i], op = h ? G.ap[i] : G.hp[i];
-    rows.push({date:D.dates[G.d[i]], h, opp:D.teams[h ? G.a[i] : G.h[i]].abbr, tp, op, won:tp > op, elo:h ? G.eh[i] : G.ea[i], miss:h ? G.lh[i] : G.la[i],
-      pe:h ? G.pe[i] : 1 - G.pe[i], pk:h ? G.pk[i] : 1 - G.pk[i], ml:h ? G.mlh[i] : G.mla[i]});
+    rows.push({date:D.dates[G.d[i]], h, opp:D.teams[h ? G.a[i] : G.h[i]].abbr, tp, op, won:tp > op, elo:h ? G.eh[i] : G.ea[i], miss:h ? G.lh[i] : G.la[i], pe:h ? G.pe[i] : 1 - G.pe[i], pk:h ? G.pk[i] : 1 - G.pk[i], ml:h ? G.mlh[i] : G.mla[i]});
   }
   const w = rows.filter((r) => r.won).length, br = (k) => rows.reduce((s, r) => s + (r[k] - (r.won ? 1 : 0)) ** 2, 0) / Math.max(rows.length, 1);
-  $('g-strip').innerHTML = [['Record', `${w}–${rows.length - w}`, `${rows.length} games`], ['Elo range', rows.length ? `${Math.min(...rows.map((r) => r.elo))}–${Math.max(...rows.map((r) => r.elo))}` : '—', 'before each game'],
-    ['Ensemble Brier', rows.length ? br('pe').toFixed(3) : '—', 'this team'], ['Market Brier', rows.length ? br('pk').toFixed(3) : '—', 'this team']]
-    .map(([l, v, s]) => `<div><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join('');
+  $('g-strip').innerHTML = readout([[`${w}–${rows.length - w}`, 'record'], [rows.length ? `${Math.min(...rows.map((r) => r.elo))}–${Math.max(...rows.map((r) => r.elo))}` : '—', 'Elo range'], [rows.length ? br('pe').toFixed(3) : '—', 'ensemble Brier'], [rows.length ? br('pk').toFixed(3) : '—', 'market Brier']]);
   const oe = base({scales:axes('Elo', {}, {ticks:{color:color('--muted'), maxRotation:0, autoSkip:true, maxTicksLimit:6, callback(v) { return this.getLabelForValue(v).slice(5); }}})});
   oe.plugins.tooltip.filter = (x) => x.datasetIndex === 0;
-  oe.plugins.tooltip.callbacks = {title:(c) => { const r = rows[c[0].dataIndex]; return `${r.date} ${r.h ? 'vs' : '@'} ${r.opp}`; }, label:(c) => { const r = rows[c.dataIndex]; return [`Elo before: ${r.elo}`, `${r.won ? 'Won' : 'Lost'} ${r.tp}–${r.op}`, `Ensemble ${pct(r.pe, 0)} · Market ${pct(r.pk, 0)}`, r.miss != null ? `Rotation minutes missing: ${r.miss}` : '']; }};
-  mk('c-elo', {type:'line', data:{labels:rows.map((r) => r.date), datasets:[line(D.teams[ti].name, rows.map((r) => r.elo), color('--model')), line('League average', rows.map(() => 1505), color('--axis'), {borderWidth:1, pointHoverRadius:0})]}, options:oe});
+  oe.plugins.tooltip.callbacks = {title:(c) => { const r = rows[c[0].dataIndex]; return `${r.date} ${r.h ? 'vs' : '@'} ${r.opp}`; }, label:(c) => { const r = rows[c.dataIndex]; return [`Elo before: ${r.elo}`, `${r.won ? 'Won' : 'Lost'} ${r.tp}–${r.op}`, `Ensemble ${pct(r.pe, 0)}, market ${pct(r.pk, 0)}`, r.miss != null ? `Rotation minutes missing: ${r.miss}` : '']; }};
+  mk('c-elo', {type:'line', data:{labels:rows.map((r) => r.date), datasets:[line(D.teams[ti].name, rows.map((r) => r.elo), color('--signal')), line('League average', rows.map(() => 1505), color('--axis'), {borderWidth:1, pointHoverRadius:0})]}, options:oe});
   $('t-games').innerHTML = `<thead><tr><th>Date</th><th>Opponent</th><th>Result</th><th class="n">Line</th><th class="n">Missing min</th><th class="n">Ensemble</th><th class="n">Market</th></tr></thead><tbody>` +
-    rows.map((r) => `<tr><td class="num">${r.date}</td><td>${r.h ? 'vs' : '@'} ${r.opp}</td><td><b class="${r.won ? 'pos' : 'neg'}">${r.won ? 'W' : 'L'}</b> <span class="num">${r.tp}–${r.op}</span></td><td class="n">${fmtML(r.ml)}</td><td class="n">${r.miss ?? '—'}</td><td class="n">${pct(r.pe, 0)}</td><td class="n">${pct(r.pk, 0)}</td></tr>`).join('') + '</tbody>';
+    rows.map((r) => `<tr><td>${r.date}</td><td>${r.h ? 'vs' : '@'} ${r.opp}</td><td><b class="${r.won ? 'pos' : 'neg'}">${r.won ? 'W' : 'L'}</b> ${r.tp}–${r.op}</td><td class="n">${fmtML(r.ml)}</td><td class="n">${r.miss ?? '—'}</td><td class="n">${pct(r.pe, 0)}</td><td class="n">${pct(r.pk, 0)}</td></tr>`).join('') + '</tbody>';
 }
-function drawAll() { runBacktest(); drawAccuracy(); drawGames(); }
 
-// ---------------- Desktop app: drive the Python live system on this computer
-async function initDesktop() {
-  const msg = $('desk-msg');
-  let desktop = null;
-  try { desktop = window.claude?.use ? await window.claude.use('desktop') : null; } catch (e) { desktop = null; }
-  if (!desktop?.fs) {
-    let st = 'unavailable'; try { st = await desktop?.install?.state(); } catch (e) {}
-    if (st === 'available') { msg.innerHTML = 'Install this page as a desktop app and it can set up the Python project, run the live loop and refresh this page from it. <button class="btn primary" id="d-install" style="margin-top:8px">Install as app</button>'; $('d-install').onclick = () => desktop.install.request().catch(() => {}); }
-    else msg.textContent = 'Open this page from the Claude desktop app and choose Install as app to run the live system from here. Or use the terminal steps.';
-    return;
-  }
-  msg.textContent = 'Running as a desktop app. Steps 1–4 are one-time setup; "Refresh now" runs one live pass.';
-  $('desk-ui').hidden = false;
-  try { const s = JSON.parse(localStorage.getItem('nba-edge') || '{}'); if (s.dir) $('d-dir').value = s.dir; if (s.py) $('d-py').value = s.py; } catch (e) {}
-  const save = () => { try { localStorage.setItem('nba-edge', JSON.stringify({dir:$('d-dir').value, py:$('d-py').value})); } catch (e) {} };
-  const logEl = $('d-log'), out = (t) => { logEl.textContent += t; logEl.scrollTop = logEl.scrollHeight; };
-  const home = async () => { try { return await desktop.os.homedir(); } catch (e) { return null; } };
-  const dirAbs = async () => { const d = $('d-dir').value.trim(); if (!d.startsWith('~')) return d; const h = await home(); return h ? h + d.slice(1).replace(/\//g, (await desktop.os.platform()) === 'win32' ? '\\' : '/') : d; };
-  const run = async (args, timeout = 1800000) => {
-    const cwd = await dirAbs(), cmd = `${$('d-py').value} ${args}`; out(`\n> ${cmd}\n`);
-    const r = await desktop.childProcess.exec(cmd, {cwd, timeout}); out((r.stdout || '') + (r.stderr || '') + `\n[exit ${r.code}]\n`); return r.code === 0;
-  };
-  const readLive = async () => { try { const t = await desktop.fs.readFile($('d-dir').value.trim().replace(/\/$/, '') + '/web/live.json', 'utf8'); L = JSON.parse(t); renderLive(L); return true; } catch (e) { return false; } };
-  const steps = {
-    files: async () => {
-      const bundle = await fetch('project.json').then((r) => r.json()); const root = $('d-dir').value.trim().replace(/\/$/, '');
-      for (const [p, text] of Object.entries(bundle.files)) { const full = `${root}/${p}`; await desktop.fs.mkdir(full.slice(0, full.lastIndexOf('/')), {recursive:true}); await desktop.fs.writeFile(full, text, 'utf8'); }
-      for (const p of ['index.html', 'data.json']) { const t = await fetch(p).then((r) => r.text()); await desktop.fs.mkdir(`${root}/web`, {recursive:true}); await desktop.fs.writeFile(`${root}/web/${p}`, t, 'utf8'); }
-      out(`\nWrote ${Object.keys(bundle.files).length + 2} files to ${root}\n`); return true;
-    },
-    pip: () => run('-m pip install -r requirements.txt'),
-    setup: () => run('-m nba_edge setup'),
-    backfill: async () => (await run('-m nba_edge backfill')) && run('-m nba_edge retrain'),
-    once: async () => { const ok = await run('-m nba_edge live --once', 3600000); await readLive(); return ok; },
-  };
-  document.querySelectorAll('#desk-ui [data-step]').forEach((b) => b.addEventListener('click', async () => {
-    save(); const all = document.querySelectorAll('#desk-ui button'); all.forEach((x) => x.disabled = true);
-    try { await steps[b.dataset.step](); } catch (e) { out(`\nError: ${e.message}\n`); if (String(e.message).startsWith('EPERM')) out('Allow full access for this app in its Permissions to let it run Python.\n'); }
-    all.forEach((x) => x.disabled = false);
-  }));
-  let proc = null, timer = null;
-  $('d-auto').addEventListener('click', async () => {
-    save();
-    if (proc) { proc.kill().catch(() => {}); proc = null; clearInterval(timer); $('d-auto').textContent = 'Start auto-refresh'; $('d-auto').setAttribute('aria-pressed', 'false'); return; }
-    const cwd = await dirAbs();
-    proc = desktop.childProcess.spawn($('d-py').value, ['-m', 'nba_edge', 'live'], {cwd});
-    proc.stdout.on('data', out); proc.stderr.on('data', out); proc.on('error', (e) => out(`\nError: ${e.message}\n`));
-    proc.on('exit', (c) => { out(`\n[live loop stopped, exit ${c}]\n`); proc = null; clearInterval(timer); $('d-auto').textContent = 'Start auto-refresh'; });
-    timer = setInterval(readLive, 60000);
-    $('d-auto').textContent = 'Stop auto-refresh'; $('d-auto').setAttribute('aria-pressed', 'true');
-  });
-  readLive();
+// ============================================================ DATA
+function drawData() {
+  const lab = L?.lab || {}, P = lab.pipeline || {}, runs = P.runs || [], inv = lab.inventory || [];
+  const ok = runs.filter((r) => r[2]).length, avg = runs.length ? runs.reduce((s, r) => s + r[1], 0) / runs.length : null;
+  const rowsOf = (t) => inv.find((r) => r.table === t)?.rows;
+  $('data-gauges').innerHTML = [[num(rowsOf('player_games') ? rowsOf('player_games') + 453264 : null), 'Player box-score lines', 'since 2010-11'], [num(rowsOf('linescores')), 'Quarter scores', 'since 2010-11'], [num(rowsOf('odds')), 'Line snapshots', 'live since Nov 2026'],
+    [num(rowsOf('injuries')), 'Injury-report rows', 'every 5 minutes'], [P.oddsapi_left ?? '—', 'Price credits left', P.oddsapi_last ? `last pull ${ago(P.oddsapi_last)}` : 'Odds API']]
+    .map(([v, l, s]) => `<div class="gauge"><div class="v">${v}</div><div class="l">${l}</div><div class="s">${s}</div></div>`).join('');
+  const mx = Math.max(...runs.map((r) => r[1]), 30);
+  $('runs').innerHTML = runs.map((r) => `<i class="${r[2] ? '' : 'fail'}" style="height:${Math.max(6, r[1] / mx * 100)}%" title="${esc(new Date(r[0]).toLocaleString())}: ${r[1]} s, ${r[3]} games${r[2] ? '' : ', failed'}"></i>`).join('') || '<p class="small">Run history starts with the next cloud run.</p>';
+  $('runs').setAttribute('aria-label', `${runs.length} recent runs, ${ok} succeeded`);
+  $('runs-cap').textContent = runs.length ? `Last ${runs.length} runs: ${ok} succeeded, average ${avg.toFixed(0)} s. Tall bars are retrains and weekly studies.` : '';
+  $('inv').innerHTML = `<thead><tr><th>Feed</th><th class="n">Rows</th><th class="n">Added, 24 h</th><th>Newest</th></tr></thead><tbody>` + inv.map((r) => `<tr><td>${esc(r.label)}</td><td class="n">${num(r.rows)}</td><td class="n">${r.added_24h == null ? '—' : num(r.added_24h)}</td><td>${r.newest ? (String(r.newest).length > 10 ? ago(r.newest) : esc(r.newest)) : '—'}</td></tr>`).join('') + '</tbody>';
+  const A = [['Results and schedule', 'All models'], ['Opening and closing lines', 'Market features, early-line and line-move models'], ['Player box scores, full stats', 'Lineup strength, rest predictor, props model'], ['Quarter scores', 'First-half study'], ['Finished games vs forecasts', 'Ensemble reweights itself'], ['Referee crews', 'Weekly test only (no effect found)'], ['Injury-report snapshots', "Tonight's lineups; not learned from yet"], ['Prices from every regulated book', 'Line shopping and game cards'], ['Paper bets', 'Scoring the rules only']];
+  $('audit').innerHTML = `<thead><tr><th>Feed</th><th>Feeds into</th></tr></thead><tbody>` + A.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('') + '</tbody>';
+  $('sources').innerHTML = [['ESPN public feeds', 'scores, DraftKings lines, injuries, box scores, referees', 'https://www.espn.com/nba/'], ['The Odds API', 'prices from regulated US books', 'https://the-odds-api.com/'], ['kyleskom/NBA-Machine-Learning-Sports-Betting', 'historical odds since 2007', 'https://github.com/kyleskom/NBA-Machine-Learning-Sports-Betting'], ['NocturneBear/NBA-Data-2010-2024', 'historical box scores', 'https://github.com/NocturneBear/NBA-Data-2010-2024'], ['official.nba.com', 'referee assignments', 'https://official.nba.com/referee-assignments/']]
+    .map(([n, d, u]) => `<li style="display:block;margin-bottom:6px"><a href="${u}">${esc(n)}</a> <span class="small">${esc(d)}</span></li>`).join('');
 }
+
+// ============================================================ ABOUT
+function drawAbout() {
+  const S = D?.metrics?.summary, mv = O?.move, mb = Object.values(mv?.bets || {})[1];
+  $('about-gauges').innerHTML = [[num(S?.market?.n), 'Games backtested', 'never seen in training'], [mb ? pctP(mb.avg_clv * 100) : '—', 'Best signal', 'line-move CLV, backtest'], [EXPS().length, 'Experiments run', `${EXPS().filter((e) => e.status === 'noedge').length} found no edge`], [num(L?.lab?.pipeline?.runs_total), 'Cloud runs logged', 'every 5 minutes']]
+    .map(([v, l, s]) => `<div class="gauge"><div class="v">${v}</div><div class="l">${l}</div><div class="s">${s}</div></div>`).join('');
+  const el = D?.metrics?.design?.elo || {k:20, hca:90, carry:.75};
+  $('steps').innerHTML = [
+    ['Collect', 'Lines from every regulated book, injuries every 5 minutes, box scores and referee crews after each game, and history back to 2007.'],
+    ['Rate teams', `Margin-of-victory Elo (K ${el.k}, home ${el.hca} points, ${el.carry * 100}% carried each summer), recent form, and the league's drifting home edge.`],
+    ['Rate players', "Per-minute production shrunk toward replacement level. Tonight's lineup weights each player by his chance to play."],
+    ['Add schedule stress', 'Rest, back-to-backs, 3 games in 4 nights, travel, time zones and altitude.'],
+    ['Fit and blend', 'Five learners, with and without the price, refit on earlier games only, blended by weights that update as games finish.'],
+    ['Bet early, judge by the close', 'Paper bets at the opening price when a rule fires; scored by how the price moved before tip-off.'],
+  ].map(([t, d]) => `<li><b>${t}.</b> <span class="small" style="font-size:14px">${d}</span></li>`).join('');
+  $('limits').innerHTML = ['Backtests use one book\'s line per game; live betting faces limits, moving lines and account restrictions.', 'Several ideas were tested on the same years, so expect at least one to look good by luck. Forward tests are the real check.', 'Props and first-half results compare against simple stand-in lines, not real prices.', 'Sports betting is restricted in Washington. This is paper trading for research, not betting advice.'].map((t) => `<li>${t}</li>`).join('');
+}
+
+// ============================================================ boot + polling
+(async () => {
+  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily; Chart.defaults.font.size = 12;
+  const [d, l, o] = await Promise.all([getJSON('data.json'), loadLive(), getJSON(metaURL('nba-openline-url'))]);
+  D = d; L = l; O = (o && o.brier) ? o : (await getJSON('openline.json'));
+  drawHeader();
+  const h = location.hash.slice(1); if (h.startsWith('experiments/')) expId = h.split('/')[1];
+  show(h.split('/')[0] || 'desk');
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { Object.keys(drawn).forEach((k) => drawn[k] = false); draw(room); });
+})();
+setInterval(async () => {
+  const n = await loadLive();
+  if (n && (!L || n.generated !== L.generated)) {
+    L = n; drawHeader();
+    ['desk', 'portfolio', 'data'].forEach((k) => drawn[k] = false);
+    if (['desk', 'portfolio', 'data'].includes(room)) draw(room);
+  } else drawHeader();
+}, 30000);
 }
 </script>
 </body></html>

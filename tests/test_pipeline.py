@@ -201,3 +201,17 @@ def test_box_rows_keep_raw_stats_and_linescores():
     comp = {"competitors": [{"homeAway": "home", "team": {"abbreviation": "MIN"},
                              "linescores": [{"value": 30}, {"value": 25}]}]}
     assert espn.linescores(comp) == [("MIN", 1, 30.0), ("MIN", 2, 25.0)]
+
+
+def test_line_shopping_ignores_books_priced_before_the_latest_espn_move(tmp_path, monkeypatch):
+    import pandas as pd
+    from nba_edge import live
+    from nba_edge.store import Store
+    st = Store(str(tmp_path / "t.sqlite"))
+    rows = [("2026-11-30T17:00:00+00:00", "G", "FanDuel", 530, -760), ("2026-11-30T17:00:00+00:00", "G", "BetMGM", 520, -750),
+            ("2026-11-30T17:00:00+00:00", "G", "BetRivers", 510, -740), ("2026-11-30T19:25:00+00:00", "G", "espn", 279, -348)]
+    for ts, g, src, mh, ma in rows:
+        st.con.execute("insert into odds (ts, game_id, source, kind, ml_home, ml_away) values (?,?,?,?,?,?)", (ts, g, src, "live", mh, ma))
+    st.meta("oddsapi_last", pd.Timestamp.now(tz="UTC").isoformat())
+    books = live.latest_books(st, "G")
+    assert list(books["source"]) == ["espn"]

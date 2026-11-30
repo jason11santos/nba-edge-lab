@@ -115,6 +115,9 @@ def study(g: pd.DataFrame, ls: pd.DataFrame, first_test="2014-15"):
                     "roi_at_110": float(np.mean(np.where(won, 100 / 110, -1.0))),
                     "roi_ci": _boot(np.where(won, 100 / 110, -1.0), nights[k_])}
         out[k] = r
+        out.setdefault("explore", {})[k] = {"date": d.loc[m, "date"].dt.strftime("%Y-%m-%d").tolist(),
+                                            "gap": np.round((pr - line) * 10).astype(int).tolist(),
+                                            "res": np.round((y - line) * 10).astype(int).tolist()}
     # persistence of start speed: team tendency in the first half of a season vs the second half
     T = []
     for s, q in d.groupby("season"):

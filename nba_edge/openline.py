@@ -25,7 +25,7 @@ import os
 import sqlite3
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -380,6 +380,10 @@ def move_study(d: pd.DataFrame, nights_all, slope, warmup=400, refit_days=30, fe
             "n": int(take.sum()), "roi": float(pnl[take].mean()), "roi_ci": _boot(pnl[take], nights[take]),
             "avg_clv": float(real_clv[take].mean()), "clv_ci": _boot(real_clv[take], nights[take]),
             "clv_positive_share": float(np.mean(real_clv[take] > 0)), "avg_pred_clv": float(pred_clv[take].mean())}
+    out["explore"] = {"date": [str(x)[:10] for x in T["date"]],
+                      "edge": np.round((pred_clv - half_vig) * 1000).astype(int).tolist(),     # predicted CLV - half margin, 0.1 pts
+                      "clv": np.round(real_clv * 1000).astype(int).tolist(),                   # actual CLV, 0.1 pts
+                      "dec": np.round(dec * 1000).astype(int).tolist(), "won": won.astype(int).tolist()}
     final = ridge_fit(D, mv)
     final["margin"] = 0.005
     final["shrink"] = float(np.clip(slope, 0.15, 1.0))
@@ -412,6 +416,12 @@ def totals_open_study(d: pd.DataFrame):
                 sm.update({"avg_clv_pts": float(clv.mean()), "clv_ci": _boot(clv, nights[k]),
                            "clv_positive_share": float(np.mean(clv > 0)), "clv_zero_share": float(np.mean(clv == 0))})
             out["bets"][f"{where} | model {e}+ pts off"] = sm
+    po_, pu_ = dec(t["over_open"].to_numpy(float)), dec(t["under_open"].to_numpy(float))
+    out["explore"] = {"date": t["date"].dt.strftime("%Y-%m-%d").tolist(),
+                      "gap": np.round((pr - to) * 10).astype(int).tolist(),       # model - opening total, 0.1 pts
+                      "res": np.round((act - to) * 10).astype(int).tolist(),      # actual - opening total
+                      "move": np.round((tc - to) * 10).astype(int).tolist(),      # closing - opening total
+                      "po": np.round(po_ * 1000).astype(int).tolist(), "pu": np.round(pu_ * 1000).astype(int).tolist()}
     return out
 
 
@@ -525,6 +535,26 @@ def study():
     res["totals"]["vs_close"] = {k: v for k, v in tc.items() if k != "weights_last"}
     res["totals"]["weights"] = tm.weights()
     os.makedirs(os.path.join(ROOT, "web"), exist_ok=True)
+    # per-game test rows for the site's experiment sliders go in their own file (loaded only on that tab)
+    explore = {"generated": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    for k in ("move", "totals"):
+        if isinstance(res.get(k), dict) and "explore" in res[k]:
+            explore[k] = res[k].pop("explore")
+    if isinstance(res.get("halves"), dict):
+        explore["halves"] = res["halves"].pop("explore", None)
+    if isinstance(res.get("props"), dict):
+        explore["props"] = {t: r.pop("curve", None) for t, r in res["props"].items() if isinstance(r, dict)}
+    res["generated"] = explore["generated"]
+
+    def _days(sec):  # dates as days since 2000-01-01: a third of the size of date strings
+        if isinstance(sec, dict):
+            if "date" in sec:
+                sec["day"] = ((pd.to_datetime(pd.Series(sec.pop("date"))) - pd.Timestamp("2000-01-01")).dt.days).tolist()
+            for v in sec.values():
+                _days(v)
+    _days(explore)
+    with open(os.path.join(ROOT, "web", "explore.json"), "w") as f:
+        json.dump(explore, f, separators=(",", ":"), default=float)
     with open(os.path.join(ROOT, "web", "openline.json"), "w") as f:
         json.dump(res, f, indent=1, default=float)
     _print(res)

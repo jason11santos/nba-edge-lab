@@ -165,6 +165,17 @@ def evaluate(df: pd.DataFrame, pred, target="pts"):
                 "n": int(dis.sum()), "share_of_games": float(dis.mean()),
                 "model_closer": float(closer.mean()),
                 "right_side_of_season_avg": float(right_side[y[dis] != base[dis]].mean())}
+    # the full curve for the site's slider: by how much the model and the season average disagree
+    dis_all, steps = np.abs(pred[m] - base), (np.arange(0, 6.01, 0.5) if target == "pts" else np.arange(0, 3.01, 0.25))
+    curve = []
+    for thr in steps:
+        k = (dis_all >= thr) & (y != base)
+        if k.sum() < 50:
+            break
+        rs = np.sign(y[k] - base[k]) == np.sign(pred[m][k] - base[k])
+        curve.append([float(thr), int(k.sum()), round(float(rs.mean()), 4),
+                      round(float((np.abs(pred[m][k] - y[k]) < np.abs(base[k] - y[k])).mean()), 4)])
+    out["curve"] = curve
     # spread of outcomes around the projection, for turning a projection into over/under probabilities later
     r = y - pred[m]
     out["resid_sd"] = float(np.std(r))
