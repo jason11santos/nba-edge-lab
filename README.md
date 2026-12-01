@@ -1,10 +1,39 @@
-# NBA Edge Lab v2
+# NBA Edge Lab
 
-**Live dashboard:** https://jason11santos.github.io/nba-edge-lab/ (updates every few minutes, runs in the cloud)
+**Live lab:** https://jason11santos.github.io/nba-edge-lab/ (runs in the cloud, updates every 5 minutes)
 
-Can a model beat the NBA moneyline market? Version 2 adds live data, the data the October version was
-missing (player availability, travel, a drifting home-court edge, spreads and totals, opening vs current
-lines), and an ensemble of machine-learning models that re-weights itself every night.
+## About this project
+
+I'm Jason Santos, a University of Washington student in Mathematical Economics & Quantitative Finance. This is a
+research project on one question: **can public data and machine learning find prices the NBA betting market gets
+wrong?** It treats sportsbook lines as a market and tests that market's efficiency the way a quant would:
+walk-forward backtests (models only ever see earlier games), probabilities scored with Brier score and calibration,
+bootstrap confidence intervals, and live paper trading judged by closing-line value (CLV) rather than wins.
+
+**What the lab has found so far**
+
+| Experiment | Verdict | Key result |
+|---|---|---|
+| Ensemble vs the closing line (15,967 games) | No edge | Ties the market: Brier 0.2057 vs 0.2057, encompassing p = 0.11 |
+| Line-move model at the opening line (3,790 games) | Live test | Beat the closing price on 65% of 820+ test bets, avg CLV +2.8 pts (95% CI +2.3 to +3.4) |
+| Early totals | Live test | Totals move toward the model; returns near break-even |
+| Player props, first half / first quarter | Promising | Beat simple stand-in lines; need real prices to test |
+| Star-rest predictor, referee crews | No edge | Accurate or measurable, but already priced by the market |
+| Heavy favorites, parlays | No edge | −4% to −11%: the bookmaker's margin compounds |
+
+Along the way the project caught its own mistakes: a data leak that produced a fake +8% return, a 2.5-point
+over-bias in the live totals model, and stale prices leaking into line shopping. Each is documented below and fixed.
+
+**How it was built.** I set the research questions, chose which ideas to test and how to judge them, and reviewed
+every result. The code was written with Claude (Anthropic) as an AI coding assistant, which is why commits are
+co-authored. Paper trading for research only; sports betting is restricted in Washington and nothing here is
+betting advice.
+
+## Background: the v2 rebuild
+
+Version 2 added live data, the data the October version was missing (player availability, travel, a drifting
+home-court edge, spreads and totals, opening vs current lines), and an ensemble of machine-learning models that
+re-weights itself as games finish.
 
 ## Result (walk-forward backtest, 15,967 games, Oct 2013 – Jan 2026)
 
