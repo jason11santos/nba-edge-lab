@@ -38,7 +38,7 @@ def now():
 
 
 MIGRATIONS = {"odds": ["over_price real", "under_price real", "over_price_open real", "under_price_open real"],
-              "paper_bets": ["line real"],
+              "paper_bets": ["line real", "void text"],   # void: reason a bet is excluded from scoring, kept in the log
               "player_games": [f"{c} real" for c in ("pts", "reb", "ast", "fg3m", "fga", "fta", "tov", "oreb", "stl", "blk")],
               "summaries": ["v int"]}
 

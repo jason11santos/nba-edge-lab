@@ -227,7 +227,7 @@ ol.steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:14px}
    <div class="panel"><div class="panel-head"><h3>Closing-line value per bet</h3><div class="chips" id="clv-mkt" role="group" aria-label="Market"></div></div><div class="chart"><canvas id="c-clv" aria-label="Closing-line value of each settled bet"></canvas></div><div class="legend" id="clv-legend"></div></div>
   </div>
   <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>Ledger</h3>
-   <div class="controls" style="margin:0"><label class="f" style="min-width:150px">Rule<select id="lg-rule"></select></label><label class="f" style="min-width:130px">Status<select id="lg-status"><option value="all">All bets</option><option value="open">Open</option><option value="settled">Settled</option></select></label></div></div>
+   <div class="controls" style="margin:0"><label class="f" style="min-width:150px">Rule<select id="lg-rule"></select></label><label class="f" style="min-width:130px">Status<select id="lg-status"><option value="all">All bets</option><option value="open">Open</option><option value="settled">Settled</option><option value="void">Void</option></select></label></div></div>
    <div class="tbl"><table class="t" id="ledger"></table></div></div>
  </section>
 
@@ -387,7 +387,7 @@ function drawDesk() {
   const ev = L.lab?.events || [], day = 864e5, now = Date.now();
   const in24 = (k) => ev.filter((e) => e.kind === k && now - new Date(e.ts) < day).length;
   const R = L.paper?.rules || {}, open = Object.values(R).reduce((s, v) => s + (v.open || 0), 0);
-  const led = (L.lab?.ledger || []).filter((b) => b.won != null && now - new Date(b.date + 'T23:00:00') < 7 * day);
+  const led = (L.lab?.ledger || []).filter((b) => b.won != null && !b.void && now - new Date(b.date + 'T23:00:00') < 7 * day);
   const w = led.filter((b) => b.won === 1).length, l = led.filter((b) => b.won === 0).length;
   $('desk-gauges').innerHTML = [
     [(L.games || []).filter((g) => g.date === L.day).length, 'Games today', `${(L.games || []).length} on the board incl. tomorrow`],
@@ -481,20 +481,21 @@ $('feed-filter').addEventListener('click', (e) => { const b = e.target.closest('
 
 // ============================================================ PORTFOLIO
 let clvMarket = 'ml';
-const flat = (b) => b.won == null ? null : b.won === 2 ? 0 : b.won === 1 ? dec(b.price) - 1 : -1;
+const flat = (b) => b.won == null || b.void ? null : b.won === 2 ? 0 : b.won === 1 ? dec(b.price) - 1 : -1;
+const counts = (b) => !b.void;   // void bets stay in the ledger but never count
 function drawPortfolio() {
   const R = L?.paper?.rules || {}, led = L?.lab?.ledger || [];
-  const settledBy = (r) => led.filter((b) => b.rule === r && b.won != null);
+  const settledBy = (r) => led.filter((b) => b.rule === r && b.won != null && counts(b));
   $('score').innerHTML = `<thead><tr><th>Rule</th><th class="n">Open</th><th class="n">Settled</th><th class="n">W–L</th><th class="n">Flat units</th><th class="n">Return</th><th class="n">Avg CLV</th><th class="n">Beat close</th></tr></thead><tbody>` +
     RULE_ORDER.filter((r) => R[r]).map((r) => {
       const v = R[r], s = settledBy(r), u = s.reduce((a, b) => a + flat(b), 0), w = s.filter((b) => b.won === 1).length, l = s.filter((b) => b.won === 0).length, pu = s.filter((b) => b.won === 2).length;
       const k = v.market === 'total' ? 1 : 100, unit = v.market === 'total' ? ' pts' : ' pts';
       const clv = v.avg_clv == null ? '—' : `<span class="${v.avg_clv > 0 ? 'pos' : 'neg'}">${sgnN(v.avg_clv * k)}</span>${v.clv_se ? ` <span class="muted">±${(1.96 * v.clv_se * k).toFixed(2)}</span>` : ''}${unit}`;
-      return `<tr><td><span class="key" style="background:var(${RULE_COL[r]})"></span><b>${esc(RULE_SHORT[r])}</b><div class="small">${esc(v.label)}</div></td><td class="n">${v.open ?? 0}</td><td class="n">${v.settled ?? 0}</td><td class="n">${w}–${l}${pu ? `–${pu}` : ''}</td>
+      return `<tr><td><span class="key" style="background:var(${RULE_COL[r]})"></span><b>${esc(RULE_SHORT[r])}</b><div class="small">${esc(v.label)}</div></td><td class="n">${v.open ?? 0}</td><td class="n">${v.settled ?? 0}${v.void ? `<div class="small">${v.void} void</div>` : ''}</td><td class="n">${w}–${l}${pu ? `–${pu}` : ''}</td>
        <td class="n ${u > 0 ? 'pos' : u < 0 ? 'neg' : ''}">${s.length ? sgnN(u) : '—'}</td><td class="n">${s.length ? sgn(u / s.length) : '—'}</td><td class="n">${clv}</td><td class="n">${v.beat_close == null ? '—' : pct(v.beat_close, 0)}</td></tr>`;
     }).join('') + '</tbody>';
   // cumulative units by rule, by game date
-  const dates = [...new Set(led.filter((b) => b.won != null).map((b) => b.date))].sort();
+  const dates = [...new Set(led.filter((b) => b.won != null && counts(b)).map((b) => b.date))].sort();
   const ds = RULE_ORDER.map((r) => { let c = 0; const by = {}; settledBy(r).forEach((b) => { by[b.date] = (by[b.date] || 0) + flat(b); });
     const data = dates.map((d) => (c += by[d] || 0, settledBy(r).some((b) => b.date <= d) ? +c.toFixed(2) : null));
     return line(RULE_SHORT[r], data, color(RULE_COL[r]), {spanGaps:true, pointRadius:dates.length < 15 ? 3 : 0}); }).filter((d) => d.data.some((v) => v != null));
@@ -523,13 +524,13 @@ function drawPortfolio() {
 let ledgerN = 50;
 function drawLedger() {
   const led = (L?.lab?.ledger || []).slice().reverse(), r = $('lg-rule').value || 'all', st = $('lg-status').value;
-  const rows = led.filter((b) => (r === 'all' || b.rule === r) && (st === 'all' || (st === 'open' ? b.won == null : b.won != null)));
-  const res = (b) => b.won == null ? '<span class="muted">Open</span>' : b.won === 2 ? 'Push' : b.won === 1 ? `<b class="pos">Won</b> ${sgnN(flat(b))}` : `<b class="neg">Lost</b> −1.00`;
+  const rows = led.filter((b) => (r === 'all' || b.rule === r) && (st === 'all' || (st === 'void' ? !!b.void : st === 'open' ? b.won == null && !b.void : b.won != null && !b.void)));
+  const res = (b) => b.void ? `<span class="muted" title="${esc(b.void)}">Void</span><div class="small" title="${esc(b.void)}">${esc(b.void.split(':')[0])}</div>` : b.won == null ? '<span class="muted">Open</span>' : b.won === 2 ? 'Push' : b.won === 1 ? `<b class="pos">Won</b> ${sgnN(flat(b))}` : `<b class="neg">Lost</b> −1.00`;
   const side = (b) => b.side === 'home' ? b.home : b.side === 'away' ? b.away : `${b.side} ${b.line}`;
   const clv = (b) => b.clv == null ? '—' : `<span class="${b.clv > 0 ? 'pos' : b.clv < 0 ? 'neg' : ''}">${sgnN(b.rule.startsWith('tot') ? b.clv : b.clv * 100)}</span>`;
   $('ledger').innerHTML = `<thead><tr><th>Placed</th><th>Game</th><th>Rule</th><th>Bet</th><th>Book</th><th class="n">Price</th><th class="n">EV</th><th class="n">Stake</th><th class="n">CLV</th><th>Result</th></tr></thead><tbody>` +
     (rows.length ? rows.slice(0, ledgerN).map((b) => `<tr><td>${new Date(b.ts).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})}</td><td>${esc(b.away)} @ ${esc(b.home)}${b.score ? ` <span class="muted">${b.score[0]}–${b.score[1]}</span>` : ''}</td>
-     <td><span class="key" style="background:var(${RULE_COL[b.rule]})"></span>${esc(RULE_SHORT[b.rule] || b.rule)}</td><td>${esc(side(b))}</td><td>${esc(b.book === 'espn' ? 'DraftKings' : b.book)}</td><td class="n">${fmtML(b.price)}</td><td class="n">${sgn(b.ev)}</td><td class="n">${pct(b.stake, 2)}</td><td class="n">${clv(b)}</td><td>${res(b)}</td></tr>`).join('')
+     <td><span class="key" style="background:var(${RULE_COL[b.rule]})"></span>${esc(RULE_SHORT[b.rule] || b.rule)}</td><td>${esc(side(b))}</td><td>${esc(b.book === 'espn' ? 'DraftKings' : b.book)}</td><td class="n">${fmtML(b.price)}</td><td class="n">${sgn(b.ev)}</td><td class="n">${pct(b.stake, 2)}</td><td class="n">${b.void ? '<span class="muted">—</span>' : clv(b)}</td><td>${res(b)}</td></tr>`).join('')
      : '<tr><td colspan="10" class="empty">No bets match these filters.</td></tr>') + '</tbody>' +
     (rows.length > ledgerN ? `<tfoot><tr><td colspan="10"><button type="button" class="chip" id="lg-more">Show ${Math.min(50, rows.length - ledgerN)} more of ${rows.length - ledgerN}</button></td></tr></tfoot>` : '');
   $('lg-more')?.addEventListener('click', () => { ledgerN += 50; drawLedger(); });

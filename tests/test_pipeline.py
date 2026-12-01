@@ -225,3 +225,18 @@ def test_move_rule_skips_when_line_already_moved_past_the_edge():
                            p_early=None, move_hat=0.621, shrink=0.2)
     move = [x for x in picks if x["rule"] == "move"][0]
     assert move["bet"] is False
+
+
+def test_void_bets_stay_in_the_log_but_do_not_count(tmp_path, monkeypatch):
+    from nba_edge import live
+    from nba_edge.store import Store
+    st = Store(str(tmp_path / "t.sqlite"))
+    ins = ("insert into paper_bets (rule, game_id, ts, side, price, book, ev, stake, won, pnl, clv, void) "
+           "values (?,?,?,?,?,?,?,?,?,?,?,?)")
+    st.con.execute(ins, ("move", "G1", "2026-11-27T20:00:00+00:00", "home", -150, "espn", 0.02, 0.01, 1, 0.0067, 0.02, None))
+    st.con.execute(ins, ("move", "G2", "2026-11-28T20:00:00+00:00", "home", -345, "espn", -0.02, 0.0, 0, 0.0, -0.10,
+                         "placed by a bug"))
+    s = live.paper_summary(st)["rules"]["move"]
+    assert s["settled"] == 1 and s["void"] == 1
+    assert abs(s["avg_clv"] - 0.02) < 1e-9
+    assert len(st.q("select * from paper_bets")) == 2      # still in the log

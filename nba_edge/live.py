@@ -744,6 +744,10 @@ def run_once(st: Store | None = None, write=True):
 def paper_summary(st: Store):
     b = st.q("select * from paper_bets")
     out = {}
+    if "void" not in b:
+        b["void"] = None
+    voided = b[b["void"].notna()]
+    b = b[b["void"].isna()]          # void bets stay in the log but never count toward a rule's record
     for rule, R in RULES.items():
         x = b[b["rule"] == rule]
         s = x[x["won"].notna()]
@@ -757,7 +761,8 @@ def paper_summary(st: Store):
                      "flat_roi": float(np.mean(np.where(s["won"] == 2, 0.0, np.where(s["won"] == 1, decimal_odds(s["price"]) - 1, -1.0)))) if len(s) else None,
                      "avg_clv": float(c.mean()) if len(c) else None,
                      "clv_se": float(c.std(ddof=1) / np.sqrt(len(c))) if len(c) > 1 else None,
-                     "beat_close": float((c > 0).mean()) if len(c) else None}
+                     "beat_close": float((c > 0).mean()) if len(c) else None,
+                     "void": int((voided["rule"] == rule).sum())}
     recent = b[b["won"].notna()].sort_values("ts").tail(30)
     return {"rules": out, "recent": recent.replace({np.nan: None}).to_dict("records")}
 
@@ -807,6 +812,13 @@ def cloud_pass():
         st.meta("backfilled", now())
     else:
         backfill(st, start=(date.today() - timedelta(days=3)).isoformat())
+    if not st.meta("void_move_zero_stake_v1"):  # PR #1: bets the line-move bug placed at negative EV / zero stake
+        n = st.con.execute("update paper_bets set void=? where rule='move' and stake=0 and ev<=0 and void is null",
+                           ("Placed by the line-move bug: edge measured from the open, negative EV at the price "
+                            "taken (zero stake). Fixed in PR #1.",)).rowcount
+        st.con.commit()
+        st.meta("void_move_zero_stake_v1", f"voided {n}")
+        log("voided", n, "line-move bets placed by the bug fixed in PR #1")
     if not st.meta("cleanup_prenews_v1"):  # MIL +530 at FanDuel, priced before the news that moved the market to +279
         n = st.con.execute("delete from paper_bets where game_id='20261130MILSAS' and book='FanDuel' and price >= 500").rowcount
         st.meta("cleanup_prenews_v1", f"removed {n}")

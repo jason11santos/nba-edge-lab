@@ -124,7 +124,7 @@ def events(st: Store, hours=72, cap=160):
         if r.ts >= since:
             ev.append({"ts": r.ts, "kind": "bet", "rule": r.rule, "game": r.game_id, "away": g["away"], "home": g["home"],
                        "text": f"{r.rule}: paper bet {side} {int(r.price):+d} at {r.book}"})
-        if r.won is not None and not pd.isna(r.won) and g["start_utc"]:
+        if r.won is not None and not pd.isna(r.won) and g["start_utc"] and not getattr(r, "void", None):
             ts = (pd.Timestamp(g["start_utc"]) + pd.Timedelta(hours=2, minutes=30)).isoformat()
             if ts >= since:
                 res = "won" if r.won == 1 else "pushed" if r.won == 2 else "lost"
@@ -154,7 +154,8 @@ def ledger(st: Store, labels: dict):
                     "home": None if g is None else g["home"], "side": r.side, "line": f(r.line), "price": f(r.price),
                     "book": r.book, "ev": f(r.ev), "stake": f(r.stake), "p_fair": f(r.p_fair_at_bet),
                     "p_close": f(r.p_fair_close), "clv": f(r.clv), "won": f(r.won), "pnl": f(r.pnl),
-                    "score": None if g is None or pd.isna(g["home_pts"]) else [g["away_pts"], g["home_pts"]]})
+                    "score": None if g is None or pd.isna(g["home_pts"]) else [g["away_pts"], g["home_pts"]],
+                    "void": f(getattr(r, "void", None))})
     return out
 
 
