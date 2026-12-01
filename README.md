@@ -4,8 +4,7 @@
 
 ## About this project
 
-I'm Jason Santos, a University of Washington student in Mathematical Economics & Quantitative Finance. This is a
-research project on one question: **can public data and machine learning find prices the NBA betting market gets
+This is a research project on one question: **can public data and machine learning find prices the NBA betting market gets
 wrong?** It treats sportsbook lines as a market and tests that market's efficiency the way a quant would:
 walk-forward backtests (models only ever see earlier games), probabilities scored with Brier score and calibration,
 bootstrap confidence intervals, and live paper trading judged by closing-line value (CLV) rather than wins.
