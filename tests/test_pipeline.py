@@ -215,3 +215,13 @@ def test_line_shopping_ignores_books_priced_before_the_latest_espn_move(tmp_path
     st.meta("oddsapi_last", pd.Timestamp.now(tz="UTC").isoformat())
     books = live.latest_books(st, "G")
     assert list(books["source"]) == ["espn"]
+
+def test_move_rule_skips_when_line_already_moved_past_the_edge():
+    from nba_edge import live
+    game = {"home": "DEN", "away": "UTA"}
+    best = {"home": {"ml": -165, "book": "espn"}, "away": {"ml": 145, "book": "espn"}}
+    opening = {"ml_home_open": -155, "ml_away_open": 135 }
+    picks = live._ml_picks(game, {"ensemble": 0.61}, best, opening, p_open=0.60, p_now=0.61,
+                           p_early=None, move_hat=0.621, shrink=0.2)
+    move = [x for x in picks if x["rule"] == "move"][0]
+    assert move["bet"] is False

@@ -400,7 +400,8 @@ def _ml_picks(r, p, bp, last, p_open, p_now, p_early, move_hat, shrink):
         eva = (1 - prob) * decimal_odds(bp["away"]["ml"]) - 1
         side, ev = ("home", float(evh)) if evh >= eva else ("away", float(eva))
         if R["kind"] == "move":  # bet the side the model expects the market to move toward
-            side = "home" if move_hat >= p_open else "away"
+            ref = p_now if p_now is not None else p_open
+            side = "home" if move_hat >= ref else "away"
             ev = float((evh if side == "home" else eva))
         px = bp[side]
         pp = prob if side == "home" else 1 - prob
@@ -420,7 +421,7 @@ def _ml_picks(r, p, bp, last, p_open, p_now, p_early, move_hat, shrink):
                 if ev_open <= R["edge"]:
                     why = f"EV at the opening price {ev_open:+.1%}, under {R['edge']:.0%}"
             else:
-                pred_clv = abs(move_hat - p_open)
+                pred_clv = abs(move_hat - p_now)
                 half_vig = (implied(px["ml"]) + implied(bp["away" if side == "home" else "home"]["ml"]) - 1) / 2
                 if pred_clv - half_vig <= R["edge"]:
                     why = f"predicted move {pred_clv * 100:.1f} pts, not enough to beat the margin"
