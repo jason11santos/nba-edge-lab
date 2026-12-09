@@ -240,3 +240,25 @@ def test_void_bets_stay_in_the_log_but_do_not_count(tmp_path, monkeypatch):
     assert s["settled"] == 1 and s["void"] == 1
     assert abs(s["avg_clv"] - 0.02) < 1e-9
     assert len(st.q("select * from paper_bets")) == 2      # still in the log
+
+
+def test_settle_handles_bet_placed_without_a_fair_line(tmp_path, monkeypatch):
+    # Ensemble rules can bet off the best book price when ESPN had no usable line, leaving p_fair_at_bet NULL.
+    # Settling must still score the bet (and record the closing fair price) instead of crashing the live pass.
+    from nba_edge import live
+    from nba_edge.store import Store
+    st = Store(str(tmp_path / "t.sqlite"))
+    monkeypatch.setattr(live, "_load_model", lambda: {})
+    monkeypatch.setattr(live, "MODEL_PATH", str(tmp_path / "m.pkl"))
+    st.upsert_games([{"game_id": "G", "espn_id": "1", "date": "2026-12-08", "season_type": 2, "home": "BOS",
+                      "away": "ATL", "start_utc": "2026-12-09T00:30Z", "state": "post", "status": "Final",
+                      "home_pts": 110, "away_pts": 100, "neutral": 0}])
+    st.con.execute("insert into odds (ts, game_id, source, kind, ml_home, ml_away) values (?,?,?,?,?,?)",
+                   ("2026-12-09T00:25:00+00:00", "G", "espn", "close", -150, 130))
+    st.con.execute("insert into paper_bets (rule, game_id, ts, side, price, book, p_fair_at_bet, ev, stake) "
+                   "values (?,?,?,?,?,?,?,?,?)", ("ens2", "G", "2026-12-08T20:00:00+00:00", "home", -140, "FanDuel",
+                                                   None, 0.03, 0.01))
+    live.settle(st)
+    b = st.q("select * from paper_bets").iloc[0]
+    assert b["won"] == 1 and b["pnl"] > 0
+    assert 0.5 < b["p_fair_close"] < 0.65 and pd.isna(b["clv"])

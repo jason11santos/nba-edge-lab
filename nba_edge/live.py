@@ -674,7 +674,10 @@ def settle(st: Store):
             ph = _fair_home(c["ml_home"], c["ml_away"])
             if ph is not None:
                 fc_ = ph if b.side == "home" else 1 - ph
-                clv = fc_ - b.p_fair_at_bet
+                # p_fair_at_bet is NULL when ESPN had no usable line at bet time (ensemble rules still bet off
+                # the best book price); keep the closing fair price but leave CLV empty instead of crashing.
+                if b.p_fair_at_bet is not None and not pd.isna(b.p_fair_at_bet):
+                    clv = fc_ - float(b.p_fair_at_bet)
         st.con.execute("update paper_bets set won=?, pnl=?, p_fair_close=?, clv=? where rule=? and game_id=?",
                        (won, float(pnl), fc_, clv, b.rule, b.game_id))
     preds = st.q("select * from predictions").sort_values("ts").drop_duplicates("game_id", keep="last")
